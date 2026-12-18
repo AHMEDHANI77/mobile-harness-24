@@ -1,3 +1,27 @@
+> ## Mobile Harness 24 — a personal fork
+>
+> This is a personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness) by techjarves, modified for building Android apps directly on a phone (tested on a Redmi Note 14 4G, 8 GB RAM) using Antigravity's free plan.
+>
+> **What changed in this fork**
+> - Ubuntu **24.04** ARM64 instead of the original 20.04, so current Android tooling works.
+> - Smoother GitHub sync from inside the app (pull/merge before push, clear Arabic error messages on conflicts).
+> - GitHub login requests the `workflow` scope, so pushing GitHub Actions files is not rejected.
+> - In-app GitHub Actions status and APK download/install.
+> - Import an existing Android Stack backup from a file in Settings.
+> - Balanced Gradle limits for an 8 GB phone (4 workers, 1.5 GB Gradle memory, parallel builds + build cache, Kotlin in-process) instead of the very conservative defaults.
+>
+> **Important:** there is no release APK of this fork yet — the download links further down this README still point to the **original** Mobile Harness releases (Ubuntu 20.04), not to this modified version. To try this fork today, build it from source.
+>
+> ---
+>
+> ## بالعربي
+>
+> دي نسخة معدّلة شخصية من مشروع Mobile Harness الأصلي، معمولة عشان بناء تطبيقات أندرويد من الموبايل نفسه باستخدام خطة Antigravity المجانية.
+>
+> أهم التعديلات: Ubuntu 24.04 بدل 20.04، مزامنة GitHub أسهل من جوه التطبيق، صلاحية `workflow` عشان ملفات GitHub Actions ما تترفضش، متابعة حالة Actions وتنزيل الـAPK من جوه التطبيق، استيراد Android Stack من ملف، وحدود Gradle متوازنة لموبايل 8 جيجا رام.
+>
+> ملحوظة: لسه مفيش APK جاهز للنسخة المعدّلة دي، وروابط التحميل اللي تحت في الصفحة دي بتاعة النسخة الأصلية مش المعدّلة. اللي عايز يجرب النسخة دي دلوقتي يبنيها من السورس.
+
 <div align="center">
 
   <img src="assets/readme/logo.svg" alt="Mobile Harness Logo" width="104" height="104" style="border-radius: 24px;" />
