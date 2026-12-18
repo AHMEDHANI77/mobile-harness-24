@@ -54,6 +54,10 @@
     <string name="vm_antigravity_models_load_failed">تعذّر تحميل نماذج Antigravity</string>
     <string name="vm_stack_tools_ready">أدوات %1$s جاهزة</string>
     <string name="vm_stop_before_removing_tools">أوقف المهام وأوامر الطرفية الجارية قبل إزالة الأدوات</string>
+    <string name="vm_stop_before_importing_android_stack">أوقف المهام وأوامر الطرفية والبناء الجاري قبل استيراد Android Stack</string>
+    <string name="vm_import_android_stack_done">تم استيراد Android Stack بنجاح، وهو جاهز للبناء من غير أي تنزيل.</string>
+    <string name="vm_import_android_stack_failed">فشل استيراد Android Stack: %1$s</string>
+    <string name="vm_import_android_stack_open_failed">تعذّر فتح الملف المختار. اختر android-stack-backup.tar.gz مرة أخرى.</string>
     <string name="vm_removing_named">جارٍ إزالة %1$s…</string>
     <string name="vm_removed_named">تمت إزالة %1$s</string>
     <string name="vm_remove_failed_named">تعذّرت إزالة %1$s</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mobile Harness</string>
+    <string name="app_name">Mobile Harness 24</string>
 
     <!-- Navigation / Bottom Tabs -->
     <string name="tab_projects">Proyectos</string>
@@ -144,7 +144,7 @@
     <string name="runtime_setup_ram_usable">%1$s GB disponibles</string>
     <string name="runtime_setup_processor">Procesador</string>
     <string name="runtime_setup_download_req">Descarga necesaria</string>
-    <string name="runtime_setup_download_range">149–774 MB</string>
+    <string name="runtime_setup_download_range">80–705 MB</string>
     <string name="runtime_setup_download_based_on_tools">Según las herramientas que elijas</string>
     <string name="runtime_setup_continue_to_tools">Continuar a la configuración de herramientas</string>
     <string name="runtime_setup_device_not_supported">Dispositivo no compatible</string>
@@ -152,8 +152,8 @@
     <string name="runtime_setup_toolchain_badge">CONFIGURACIÓN DE HERRAMIENTAS</string>
     <string name="runtime_setup_choose_tools_title">Elige tus herramientas</string>
     <string name="runtime_setup_choose_tools_desc">Empieza ligero. Puedes instalar más paquetes de herramientas más tarde desde Ajustes.</string>
-    <string name="runtime_setup_core_runtime">Entorno principal · 68.8 MB</string>
-    <string name="runtime_setup_core_runtime_download">Entorno principal · Descarga de 68.8 MB</string>
+    <string name="runtime_setup_core_runtime">Entorno principal · 71.2 MB</string>
+    <string name="runtime_setup_core_runtime_download">Entorno principal · Descarga de 71.2 MB</string>
     <string name="runtime_setup_coding_agent_badge">AGENTE DE DESARROLLO</string>
     <string name="runtime_setup_coding_agent_note">Solo se descargará el agente seleccionado. Puedes instalar o cambiar de agente más tarde en Ajustes.</string>
     <string name="runtime_setup_optional_toolchains_badge">PAQUETES OPCIONALES</string>

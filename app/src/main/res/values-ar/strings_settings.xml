@@ -102,6 +102,8 @@
     <string name="st_toggle_visibility">تبديل الإظهار</string>
     <string name="st_token_name">اسم الرمز</string>
     <string name="st_tools_included_note">يتضمن Node.js وnpm وGit وClaude Code.</string>
+    <string name="st_import_android_stack">استيراد Android Stack من ملف</string>
+    <string name="st_import_android_stack_note">عندك android-stack-backup.tar.gz على الموبايل (في Downloads مثلًا)؟ استورده من هنا بدل تنزيل حوالي 570MB من جديد. الملف نفسه هيفضل زي ما هو.</string>
     <string name="st_transfer_progress">%1$s من %2$s</string>
     <string name="st_transfer_speed_eta">%1$s · متبقٍ %2$s</string>
     <string name="st_update_agent">تحديث %1$s</string>

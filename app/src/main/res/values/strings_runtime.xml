@@ -29,6 +29,13 @@
     <string name="rt_install_php">Installing PHP and common extensions</string>
     <string name="rt_install_stack_installed">%1$s installed</string>
     <string name="rt_install_android_tools">Installing the Android development tools</string>
+    <string name="rt_import_android_extracting">Extracting the Android Stack backup…</string>
+    <string name="rt_import_android_verifying">Verifying the Android Stack…</string>
+    <string name="rt_import_android_installing">Installing the Android Stack…</string>
+    <string name="rt_import_android_done">Android Stack imported successfully. It is ready to build with, no download needed.</string>
+    <string name="rt_import_android_invalid_entry">The backup contains an entry that is not allowed: %1$s (%2$s). Nothing was installed.</string>
+    <string name="rt_import_android_missing">The backup is missing required Android Stack parts: %1$s. Nothing was installed.</string>
+    <string name="rt_import_android_failed">Could not import the Android Stack backup: %1$s</string>
     <string name="rt_install_bundle_tools_installed">%1$s tools installed</string>
     <string name="rt_install_loading_bundle">Loading %1$s bundle</string>
     <string name="rt_install_downloading_bundle">Downloading %1$s bundle</string>

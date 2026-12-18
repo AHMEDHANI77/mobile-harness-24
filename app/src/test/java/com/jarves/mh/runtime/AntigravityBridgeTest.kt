@@ -139,7 +139,8 @@ class AntigravityBridgeTest {
         val prompt = antigravityWorkspacePrompt("demo", "Build the app")
 
         assertTrue("never use plain `gradle build`" in prompt)
-        assertTrue("--no-daemon" in prompt)
+        assertTrue("--max-workers=4" in prompt)
+        assertTrue("--no-daemon" !in prompt)
         assertTrue("--offline" in prompt)
         assertTrue("timeout 5m" in prompt)
         assertTrue("timeout 15m" in prompt)

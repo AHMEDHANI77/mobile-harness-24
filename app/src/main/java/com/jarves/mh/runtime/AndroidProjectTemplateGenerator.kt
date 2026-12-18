@@ -97,6 +97,8 @@ object AndroidProjectTemplateGenerator {
             local.properties
             **/build/
             *.iml
+            android-stack-backup.tar.gz
+            *.tar.gz
         """)
         write(root, ".pocketdev/android-project.json", """{"schemaVersion":1,"template":"${template.name}","packageName":"$namespace"}""")
         write(root, "app/src/main/res/values/strings.xml", """

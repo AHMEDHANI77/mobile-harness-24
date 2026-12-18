@@ -4,19 +4,19 @@
   "minimumAndroidApi": 26,
   "bundles": {
     "core": {
-      "version": "2026.09.5",
-      "file": "pocketdev-core-arm64-2026.09.5.tar.zst",
-      "sha256": "df0cf7251c74f82d424231e3804114a4ca66b16130eea9abab11e220dc7ac012",
-      "compressedBytes": 72185773,
-      "uncompressedBytes": 369172480,
-      "base": "Ubuntu 20.04.5 ARM64",
+      "version": "ubuntu24-2026.12.1",
+      "file": "pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst",
+      "sha256": "118f939a44c91eef63059c293add4649b1d37e2e196001ff588d6de9a98fdaa6",
+      "compressedBytes": 74680254,
+      "base": "Ubuntu 24.04.5 ARM64",
       "includes": [
         "Node.js 24.19.0",
         "npm 11.17.0",
-        "Git 2.25.1",
+        "Git 2.43.0",
         "No coding agents",
         "No optional language stacks"
-      ]
+      ],
+      "uncompressedBytes": 395489280
     },
     "claude": {
       "version": "2026.11.1",
@@ -24,8 +24,17 @@
       "sha256": "26316a6481983e5f42d362b4b6fdfa0441a1c27e9ddc74eb33fd4fcbba4fe3eb",
       "compressedBytes": 116997995,
       "uncompressedBytes": 328468480,
-      "includes": ["Claude Code 2.1.316 ARM64", "Version marker"],
-      "excludes": ["Authentication", "Settings", "Conversations", "Projects", "Device data"]
+      "includes": [
+        "Claude Code 2.1.316 ARM64",
+        "Version marker"
+      ],
+      "excludes": [
+        "Authentication",
+        "Settings",
+        "Conversations",
+        "Projects",
+        "Device data"
+      ]
     },
     "python": {
       "version": "2026.09.2",
@@ -33,7 +42,12 @@
       "sha256": "6b3f56f7743fec142bc045db3ea561ee83fe89af87c2799165ef60351164ef85",
       "compressedBytes": 55419626,
       "uncompressedBytes": 42127360,
-      "includes": ["Python 3", "pip", "venv", "build tools"]
+      "includes": [
+        "Python 3",
+        "pip",
+        "venv",
+        "build tools"
+      ]
     },
     "android": {
       "version": "2026.09.1",

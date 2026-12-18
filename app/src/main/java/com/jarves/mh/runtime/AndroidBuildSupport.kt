@@ -83,12 +83,12 @@ data class AndroidBuildRecord(
 
 internal fun androidGradleCommand(root: File, task: String): String {
     val launcher = File(root, "gradlew").takeIf(File::isFile)?.let { "bash ./gradlew" } ?: "gradle"
-    return "$launcher -Dorg.gradle.jvmargs= --no-daemon --max-workers=2 " +
+    // Balanced profile for an 8 GB phone: daemon + cache + parallel with
+    // 4 workers. The 1.5 GB heap lives in ~/.gradle/gradle.properties
+    // (written by RuntimeInstaller); do not clear it with -Dorg.gradle.jvmargs=.
+    return "$launcher --max-workers=4 --parallel --build-cache " +
         "--init-script /root/.gradle/init.d/pocketdev-android.gradle " +
         "-Pandroid.aapt2FromMavenOverride=/root/android-sdk/build-tools/35.0.0/aapt2 " +
-        // Gradle daemons can remain attached to deleted PRoot paths after an
-        // interrupted build. A bounded, no-daemon invocation is more reliable
-        // on Android and avoids leaving a second busy daemon behind.
         "$task --console=plain --stacktrace"
 }
 

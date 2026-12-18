@@ -150,6 +150,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
@@ -434,7 +435,14 @@ fun PocketDevApp(viewModel: MainViewModel = viewModel()) {
                 onRefreshFiles = viewModel::refreshProjectFiles,
                 onLoadProjectDirectory = viewModel::loadProjectDirectory,
                 onCreateWorkspaceEntry = viewModel::createWorkspaceEntry,
-                onCommitAndPush = viewModel::commitAndPushProject,
+                onCommitAndPush = { message, paths -> viewModel.commitAndPushProject(message, paths) },
+                onCreateGitHubRepo = viewModel::createGitHubRepoForProject,
+                onAddAndroidWorkflow = viewModel::addAndroidWorkflowToProject,
+                onRefreshProjectGitHub = viewModel::refreshProjectGitHubInfo,
+                onRefreshGitHubActions = viewModel::refreshGitHubActions,
+                onDownloadGitHubActionsApk = viewModel::downloadAndInstallGitHubActionsApk,
+                onCopyGitHubActionsFailure = viewModel::copyGitHubActionsFailureLog,
+                onRefreshGitHubWorkflowScope = viewModel::refreshGitHubWorkflowScope,
                 onRenameWorkspaceEntry = viewModel::renameWorkspaceEntry,
                 onDeleteWorkspaceEntry = viewModel::deleteWorkspaceEntry,
                 onUploadToWorkspace = viewModel::uploadToWorkspace,
@@ -1444,7 +1452,7 @@ private fun RuntimeSetupPromptScreen(
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                if (BuildConfig.OFFLINE_RUNTIME_BUNDLES) stringResource(R.string.runtime_setup_core_runtime) else stringResource(R.string.runtime_setup_core_runtime_download),
+                                stringResource(R.string.runtime_setup_core_runtime),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
@@ -1570,7 +1578,8 @@ private fun RuntimeSetupPromptScreen(
     }
 }
 
-private const val CORE_RUNTIME_DOWNLOAD_MB = 69
+// Core runtime is embedded in this trial APK, so it is not downloaded.
+private const val CORE_RUNTIME_DOWNLOAD_MB = 0
 private const val CLAUDE_RUNTIME_DOWNLOAD_MB = 72
 private const val DSH_RUNTIME_DOWNLOAD_MB = 27
 private const val AGY_RUNTIME_DOWNLOAD_MB = 40
@@ -2568,6 +2577,7 @@ private fun RootScreenHost(
                     onGenerateNewGitHubCode = viewModel::generateNewGitHubCode,
                     onRefreshGitHub = viewModel::refreshGitHubRepositories,
                     onDisconnectGitHub = viewModel::disconnectGitHub,
+                    onRefreshGitHubWorkflowScope = viewModel::refreshGitHubWorkflowScope,
                     onCloneGitHub = viewModel::cloneGitHubRepository,
                     onRenameProject = viewModel::renameProject,
                     onDeleteProject = viewModel::deleteProject,
@@ -2623,6 +2633,7 @@ private fun RootScreenHost(
                     onRemoveApiKey = viewModel::removeApiKey,
                     onInstallDevStack = viewModel::installDevStack,
                     onRemoveDevStack = viewModel::removeDevStack,
+                    onImportAndroidStack = viewModel::importAndroidStack,
                     onInstallAgent = viewModel::installAgent,
                     onCheckAgentUpdates = viewModel::checkAgentUpdates,
                     onUpdateAgent = viewModel::updateAgent,
@@ -3646,6 +3657,7 @@ private fun ProjectsScreen(
     onGenerateNewGitHubCode: () -> Unit,
     onRefreshGitHub: () -> Unit,
     onDisconnectGitHub: () -> Unit,
+    onRefreshGitHubWorkflowScope: () -> Unit = {},
     onCloneGitHub: (GitHubRepository) -> Unit,
     onRenameProject: (String, String) -> Unit,
     onDeleteProject: (String) -> Unit,
@@ -4063,6 +4075,14 @@ private fun ProjectsScreen(
                                 Icon(Icons.Default.Refresh, stringResource(R.string.ws_github_refresh_repos))
                             }
                         }
+                        if (state.githubHasWorkflowScope == false) {
+                            Text(stringResource(R.string.git_workflow_scope_needed), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = onRefreshGitHubWorkflowScope, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.git_enable_workflow_scope))
+                            }
+                        } else if (state.githubHasWorkflowScope == true) {
+                            Text(stringResource(R.string.git_workflow_scope_ready), fontSize = 12.sp, color = PocketGreen)
+                        }
                         OutlinedTextField(
                             value = repositorySearch,
                             onValueChange = { repositorySearch = it },
@@ -4455,7 +4475,14 @@ private fun WorkspaceScreen(
     onRefreshFiles: () -> Unit,
     onLoadProjectDirectory: (String) -> Unit,
     onCreateWorkspaceEntry: (String, String, Boolean) -> Unit,
-    onCommitAndPush: (String) -> Unit,
+    onCommitAndPush: (String, List<String>?) -> Unit,
+    onCreateGitHubRepo: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onAddAndroidWorkflow: () -> Unit = {},
+    onRefreshProjectGitHub: () -> Unit = {},
+    onRefreshGitHubActions: () -> Unit = {},
+    onDownloadGitHubActionsApk: () -> Unit = {},
+    onCopyGitHubActionsFailure: () -> Unit = {},
+    onRefreshGitHubWorkflowScope: () -> Unit = {},
     onRenameWorkspaceEntry: (String, String) -> Unit,
     onDeleteWorkspaceEntry: (String) -> Unit,
     onUploadToWorkspace: (String, List<Uri>) -> Unit,
@@ -4911,10 +4938,27 @@ private fun WorkspaceScreen(
                     gitStatus = state.workspaceGitStatus,
                     onReviewGitDiff = onReviewGitDiff,
                     gitEnabled = !state.isRunning && !state.projectTerminalRunning && !state.androidBuildRunning,
-                    onCommitAndPush = { message ->
+                    projectSlug = state.activeProject?.slug.orEmpty(),
+                    githubOrigin = state.projectGitHubOrigin,
+                    githubBranch = state.projectGitHubBranch,
+                    githubConnected = state.githubAuthStatus == GitHubAuthStatus.CONNECTED,
+                    githubHasWorkflowScope = state.githubHasWorkflowScope,
+                    projectGitHubBusy = state.projectGitHubBusy,
+                    projectGitHubMessage = state.projectGitHubMessage,
+                    actionsRun = state.githubActionsRun,
+                    actionsBusy = state.githubActionsBusy,
+                    actionsMessage = state.githubActionsMessage,
+                    onCreateGitHubRepo = onCreateGitHubRepo,
+                    onAddAndroidWorkflow = onAddAndroidWorkflow,
+                    onRefreshProjectGitHub = onRefreshProjectGitHub,
+                    onRefreshGitHubActions = onRefreshGitHubActions,
+                    onDownloadGitHubActionsApk = onDownloadGitHubActionsApk,
+                    onCopyGitHubActionsFailure = onCopyGitHubActionsFailure,
+                    onRefreshGitHubWorkflowScope = onRefreshGitHubWorkflowScope,
+                    onCommitAndPush = { message, paths ->
                         selectedTab = WorkspaceTab.TERMINAL
                         onTerminalOpened()
-                        onCommitAndPush(message)
+                        onCommitAndPush(message, paths)
                     },
                 )
                 WorkspaceTab.TERMINAL -> TerminalScreen(
@@ -5964,7 +6008,24 @@ private fun FilesTab(
     gitStatus: Map<String, com.jarves.mh.runtime.WorkspaceGitStatus> = emptyMap(),
     onReviewGitDiff: (String) -> Unit = {},
     gitEnabled: Boolean = false,
-    onCommitAndPush: (message: String) -> Unit = {},
+    onCommitAndPush: (message: String, paths: List<String>?) -> Unit = { _, _ -> },
+    projectSlug: String = "",
+    githubOrigin: String? = null,
+    githubBranch: String? = null,
+    githubConnected: Boolean = false,
+    githubHasWorkflowScope: Boolean? = null,
+    projectGitHubBusy: Boolean = false,
+    projectGitHubMessage: String? = null,
+    actionsRun: com.jarves.mh.runtime.GitHubActionsRun? = null,
+    actionsBusy: Boolean = false,
+    actionsMessage: String? = null,
+    onCreateGitHubRepo: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onAddAndroidWorkflow: () -> Unit = {},
+    onRefreshProjectGitHub: () -> Unit = {},
+    onRefreshGitHubActions: () -> Unit = {},
+    onDownloadGitHubActionsApk: () -> Unit = {},
+    onCopyGitHubActionsFailure: () -> Unit = {},
+    onRefreshGitHubWorkflowScope: () -> Unit = {},
     onReaTarget: (String) -> ReaTarget?,
 ) {
     var expandedDirectories by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -5974,12 +6035,86 @@ private fun FilesTab(
     var showCommitDialog by remember { mutableStateOf(false) }
     if (showCommitDialog) {
         var commitMessage by remember { mutableStateOf("") }
+        var repoName by remember(projectSlug) { mutableStateOf(projectSlug) }
+        var privateRepo by remember { mutableStateOf(false) }
+        var addWorkflowOnCreate by remember { mutableStateOf(true) }
+        val changedPaths = remember(gitStatus) { gitStatus.keys.sorted() }
+        var selectedPaths by remember(changedPaths) { mutableStateOf(changedPaths.toSet()) }
         AlertDialog(
             onDismissRequest = { showCommitDialog = false },
-            title = { Text(stringResource(R.string.git_commit_push_title)) },
+            title = { Text(stringResource(R.string.git_sync_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.git_commit_push_description), fontSize = 13.sp)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(stringResource(R.string.git_sync_description), fontSize = 13.sp)
+                    if (githubOrigin.isNullOrBlank()) {
+                        Text(stringResource(R.string.git_no_origin), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.git_create_repo), fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = repoName,
+                            onValueChange = { repoName = it },
+                            label = { Text(stringResource(R.string.git_repo_name)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(if (privateRepo) R.string.git_repo_private else R.string.git_repo_public), Modifier.weight(1f))
+                            Switch(checked = privateRepo, onCheckedChange = { privateRepo = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.git_add_workflow), Modifier.weight(1f), fontSize = 13.sp)
+                            Switch(checked = addWorkflowOnCreate, onCheckedChange = { addWorkflowOnCreate = it })
+                        }
+                        Button(
+                            onClick = { onCreateGitHubRepo(repoName, privateRepo, addWorkflowOnCreate) },
+                            enabled = !projectGitHubBusy && githubConnected,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.git_create_and_link)) }
+                        if (!githubConnected) {
+                            Text(stringResource(R.string.git_connect_first), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        Text(stringResource(R.string.git_origin_label, githubOrigin), fontSize = 12.sp)
+                        githubBranch?.let { Text(stringResource(R.string.git_branch_label, it), fontSize = 12.sp) }
+                    }
+                    if (githubHasWorkflowScope == false) {
+                        Text(stringResource(R.string.git_workflow_scope_needed), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        OutlinedButton(onClick = onRefreshGitHubWorkflowScope, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.git_enable_workflow_scope))
+                        }
+                    }
+                    projectGitHubMessage?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (projectGitHubBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = onAddAndroidWorkflow,
+                        enabled = !projectGitHubBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.git_add_workflow)) }
+                    Text(stringResource(R.string.git_changed_files, changedPaths.size), fontWeight = FontWeight.SemiBold)
+                    if (changedPaths.isEmpty()) {
+                        Text(stringResource(R.string.git_no_changes), fontSize = 12.sp)
+                    } else {
+                        Row {
+                            TextButton(onClick = { selectedPaths = changedPaths.toSet() }) { Text(stringResource(R.string.select_all)) }
+                            TextButton(onClick = { selectedPaths = emptySet() }) { Text(stringResource(R.string.cancel)) }
+                        }
+                        changedPaths.take(80).forEach { path ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = path in selectedPaths,
+                                    onCheckedChange = { checked ->
+                                        selectedPaths = if (checked) selectedPaths + path else selectedPaths - path
+                                    },
+                                )
+                                Text(path, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        if (changedPaths.size > 80) {
+                            Text("+${changedPaths.size - 80}", fontSize = 12.sp)
+                        }
+                    }
                     OutlinedTextField(
                         value = commitMessage,
                         onValueChange = { commitMessage = it },
@@ -5988,13 +6123,39 @@ private fun FilesTab(
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Text(stringResource(R.string.git_actions_title), fontWeight = FontWeight.SemiBold)
+                    actionsMessage?.let { Text(it, fontSize = 12.sp) }
+                    actionsRun?.let { run ->
+                        Text("${run.workflowName} · ${run.status}${run.conclusion?.let { " · $it" } ?: ""}", fontSize = 12.sp)
+                    }
+                    if (actionsBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = onRefreshGitHubActions,
+                        enabled = !actionsBusy && !githubOrigin.isNullOrBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.git_actions_refresh)) }
+                    if (actionsRun?.isSuccess == true) {
+                        Button(
+                            onClick = onDownloadGitHubActionsApk,
+                            enabled = !actionsBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.git_actions_download_install)) }
+                    }
+                    if (actionsRun?.isFailure == true) {
+                        OutlinedButton(onClick = onCopyGitHubActionsFailure, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.git_actions_copy_failure))
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showCommitDialog = false
-                    onCommitAndPush(commitMessage)
-                }) { Text(stringResource(R.string.git_commit_push_action)) }
+                TextButton(
+                    enabled = gitEnabled && !githubOrigin.isNullOrBlank(),
+                    onClick = {
+                        showCommitDialog = false
+                        onCommitAndPush(commitMessage, selectedPaths.toList())
+                    },
+                ) { Text(stringResource(R.string.git_sync_action)) }
             },
             dismissButton = {
                 TextButton(onClick = { showCommitDialog = false }) { Text(stringResource(R.string.cancel)) }
@@ -6059,8 +6220,8 @@ private fun FilesTab(
                             Text(stringResource(R.string.collapse_all), fontSize = 11.sp)
                         }
                     }
-                    if (!selectionMode && gitRepository) {
-                        IconButton(onClick = { showCommitDialog = true }, enabled = gitEnabled) {
+                    if (!selectionMode) {
+                        IconButton(onClick = { showCommitDialog = true; onRefreshProjectGitHub() }, enabled = gitEnabled) {
                             Icon(Icons.Default.CloudUpload, stringResource(R.string.git_commit_push_title))
                         }
                     }

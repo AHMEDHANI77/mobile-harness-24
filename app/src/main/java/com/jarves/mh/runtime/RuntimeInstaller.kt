@@ -11,6 +11,9 @@ import com.jarves.mh.ui.localizedTitle
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -73,6 +76,7 @@ private data class RuntimeBundle(
     val fileName: String,
     val sha256: String,
     val compressedBytes: Long,
+    val embedded: Boolean = false,
 )
 
 class RuntimeInstaller(private val context: Context) {
@@ -754,6 +758,277 @@ class RuntimeInstaller(private val context: Context) {
     }
 
     /**
+     * Imports an Android stack backup (`android-stack-backup.tar.gz`, created in
+     * the guest with `tar -czf ... -C /` over the SDK/JDK/Gradle/Maven paths)
+     * picked by the user, so restoring it needs no re-download and no terminal.
+     * The archive is extracted into a staging directory inside the rootfs,
+     * verified there, and only then swapped into place component by component;
+     * a failed import therefore leaves any existing toolchain untouched. The
+     * caller's stream (a SAF document) is read but the source file is never
+     * modified or deleted.
+     */
+    suspend fun importAndroidStack(
+        input: InputStream,
+        totalBytes: Long?,
+        onProgress: suspend (RuntimeInstallProgress) -> Unit,
+    ) {
+        installedRuntime()
+        val staging = File(rootfs, ".android-stack-import-staging")
+        try {
+            onProgress(RuntimeInstallProgress(str(R.string.rt_import_android_extracting), 0.03f))
+            deleteTreeNoFollow(staging)
+            staging.mkdirs()
+            extractAndroidStackArchive(input, totalBytes, staging, onProgress)
+
+            onProgress(RuntimeInstallProgress(str(R.string.rt_import_android_verifying), 0.9f))
+            makeAndroidStackExecutable(staging)
+            val missing = missingAndroidStackParts(staging)
+            require(missing.isEmpty()) {
+                str(R.string.rt_import_android_missing, missing.joinToString(", "))
+            }
+
+            onProgress(RuntimeInstallProgress(str(R.string.rt_import_android_installing), 0.95f))
+            // Swap the verified components in, marker last. The tarball's
+            // .pocket-dev-stacks.json is deliberately not copied: the state
+            // already on this device stays authoritative for the other stacks.
+            val components = ANDROID_STACK_DIR_PREFIXES +
+                ANDROID_STACK_EXACT_FILES.filter { it != ".pocket-dev-stacks.json" }
+            for (component in components) {
+                val source = File(staging, component)
+                if (!source.exists() && !java.nio.file.Files.isSymbolicLink(source.toPath())) continue
+                val destination = File(rootfs, component)
+                requireNoSymlinkParents(rootfs, component)
+                destination.parentFile?.mkdirs()
+                deleteTreeNoFollow(destination)
+                check(source.renameTo(destination)) {
+                    str(R.string.rt_import_android_failed, component)
+                }
+            }
+            makeAndroidStackExecutable(rootfs)
+            File(rootfs, "root/.pocket-android-tools-version").apply {
+                parentFile?.mkdirs()
+                writeText(ANDROID_TOOLS_VERSION)
+            }
+            writeAndroidGradleConfiguration(rootfs)
+            writeDevStackState(readDevStackState().apply { put(DevStack.ANDROID.name, true) })
+            check(isStackInstalled(DevStack.ANDROID)) {
+                str(R.string.rt_import_android_missing, missingAndroidStackParts(rootfs).joinToString(", "))
+            }
+            onProgress(RuntimeInstallProgress(str(R.string.rt_import_android_done), 1f))
+        } catch (error: Exception) {
+            // Never claim the stack is installed when it does not verify.
+            runCatching {
+                if (!isStackInstalled(DevStack.ANDROID)) {
+                    writeDevStackState(readDevStackState().apply { put(DevStack.ANDROID.name, false) })
+                }
+            }
+            throw error
+        } finally {
+            runCatching { deleteTreeNoFollow(staging) }
+        }
+    }
+
+    private suspend fun extractAndroidStackArchive(
+        input: InputStream,
+        totalBytes: Long?,
+        staging: File,
+        onProgress: suspend (RuntimeInstallProgress) -> Unit,
+    ) {
+        val counting = object : FilterInputStream(input) {
+            var bytesRead = 0L
+            override fun read(): Int = super.read().also { if (it >= 0) bytesRead++ }
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                super.read(buffer, offset, length).also { if (it > 0) bytesRead += it }
+        }
+        var lastReportedBytes = 0L
+        suspend fun reportProgress(force: Boolean = false) {
+            if (!force && counting.bytesRead - lastReportedBytes < 2L * 1024 * 1024) return
+            lastReportedBytes = counting.bytesRead
+            val fraction = if (totalBytes != null && totalBytes > 0) {
+                0.03f + 0.85f * (counting.bytesRead.toFloat() / totalBytes).coerceIn(0f, 1f)
+            } else {
+                0.1f
+            }
+            onProgress(
+                RuntimeInstallProgress(
+                    message = str(R.string.rt_import_android_extracting),
+                    fraction = fraction,
+                    downloadedBytes = counting.bytesRead,
+                    totalBytes = totalBytes?.takeIf { it > 0 },
+                    indeterminate = totalBytes == null || totalBytes <= 0,
+                ),
+            )
+        }
+        val deferredHardLinks = mutableListOf<Triple<File, String, Int>>()
+        try {
+            TarArchiveInputStream(
+                GzipCompressorInputStream(BufferedInputStream(counting, 256 * 1024)),
+            ).use { tar ->
+                var entry: TarArchiveEntry? = tar.nextEntry
+                while (entry != null) {
+                    coroutineContext.ensureActive()
+                    val path = try {
+                        validatedAndroidStackEntryPath(entry.name, entry.isDirectory)
+                    } catch (error: IllegalArgumentException) {
+                        throw IllegalArgumentException(
+                            str(R.string.rt_import_android_invalid_entry, entry.name, error.message.orEmpty()),
+                        )
+                    }
+                    if (path != null) {
+                        val target = File(staging, path)
+                        requireNoSymlinkParents(staging, path)
+                        when {
+                            entry.isDirectory -> {
+                                if (java.nio.file.Files.isSymbolicLink(target.toPath()) ||
+                                    (target.exists() && !target.isDirectory)
+                                ) {
+                                    deleteTreeNoFollow(target)
+                                }
+                                target.mkdirs()
+                                runCatching {
+                                    Os.chmod(target.absolutePath, entry.mode and 0b111111111 or 0b111000000)
+                                }
+                            }
+                            entry.isSymbolicLink -> {
+                                try {
+                                    validatedAndroidStackSymlinkTarget(path, entry.linkName)
+                                } catch (error: IllegalArgumentException) {
+                                    throw IllegalArgumentException(
+                                        str(R.string.rt_import_android_invalid_entry, entry.name, error.message.orEmpty()),
+                                    )
+                                }
+                                target.parentFile?.mkdirs()
+                                deleteTreeNoFollow(target)
+                                Os.symlink(entry.linkName, target.absolutePath)
+                            }
+                            entry.isLink -> {
+                                val sourcePath = try {
+                                    validatedAndroidStackHardLinkTarget(entry.linkName)
+                                } catch (error: IllegalArgumentException) {
+                                    throw IllegalArgumentException(
+                                        str(R.string.rt_import_android_invalid_entry, entry.name, error.message.orEmpty()),
+                                    )
+                                }
+                                deferredHardLinks += Triple(target, sourcePath, entry.mode)
+                            }
+                            entry.isFile -> {
+                                target.parentFile?.mkdirs()
+                                // Never write through a symlink planted by an earlier entry.
+                                deleteTreeNoFollow(target)
+                                val buffer = ByteArray(256 * 1024)
+                                FileOutputStream(target).use { output ->
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+                                        val count = tar.read(buffer)
+                                        if (count < 0) break
+                                        output.write(buffer, 0, count)
+                                        reportProgress()
+                                    }
+                                }
+                                val mode = entry.mode and 0b111111111
+                                runCatching {
+                                    Os.chmod(target.absolutePath, if (mode == 0) 0b110100100 else mode)
+                                }
+                            }
+                            else -> throw IllegalArgumentException(
+                                str(R.string.rt_import_android_invalid_entry, entry.name, "unsupported entry type"),
+                            )
+                        }
+                    }
+                    reportProgress()
+                    entry = tar.nextEntry
+                }
+            }
+            for ((target, sourcePath, mode) in deferredHardLinks) {
+                coroutineContext.ensureActive()
+                val source = File(staging, sourcePath)
+                requireNoSymlinkParents(staging, sourcePath)
+                require(source.isFile && !java.nio.file.Files.isSymbolicLink(source.toPath())) {
+                    str(R.string.rt_import_android_invalid_entry, sourcePath, "hard-link target is missing")
+                }
+                target.parentFile?.mkdirs()
+                deleteTreeNoFollow(target)
+                source.inputStream().use { sourceInput ->
+                    FileOutputStream(target).use { output -> sourceInput.copyTo(output, 256 * 1024) }
+                }
+                val chmodMode = mode and 0b111111111
+                runCatching { Os.chmod(target.absolutePath, if (chmodMode == 0) 0b110100100 else chmodMode) }
+            }
+        } catch (error: IOException) {
+            throw IOException(
+                str(R.string.rt_import_android_failed, error.message?.take(160).orEmpty()),
+                error,
+            )
+        }
+        reportProgress(force = true)
+    }
+
+    /** Parts of the Android stack that must exist (and run) after an import. */
+    private fun missingAndroidStackParts(base: File): List<String> {
+        val missing = mutableListOf<String>()
+        if (!File(base, "root/android-sdk/platforms/android-36/android.jar").isFile) {
+            missing += "root/android-sdk/platforms/android-36/android.jar"
+        }
+        if (!File(base, "root/android-sdk/build-tools/35.0.0/aapt2").canExecute()) {
+            missing += "root/android-sdk/build-tools/35.0.0/aapt2"
+        }
+        if (!File(base, "opt/gradle/gradle-8.14.3/bin/gradle").canExecute()) {
+            missing += "opt/gradle/gradle-8.14.3/bin/gradle"
+        }
+        if (!File(base, "opt/jdk-17.0.20.1+1/bin/java").canExecute()) {
+            missing += "opt/jdk-17.0.20.1+1/bin/java"
+        }
+        val javaLink = File(base, "usr/local/bin/java")
+        if (!javaLink.exists() && !java.nio.file.Files.isSymbolicLink(javaLink.toPath())) {
+            missing += "usr/local/bin/java"
+        }
+        val maven = File(base, "root/maven/localMvnRepository")
+        if (!maven.isDirectory || maven.list().isNullOrEmpty()) {
+            missing += "root/maven/localMvnRepository"
+        }
+        return missing
+    }
+
+    private fun makeAndroidStackExecutable(base: File) {
+        makeAndroidToolsExecutable(File(base, "root/android-sdk"), File(base, "opt/gradle"))
+        listOf(
+            "root/android-sdk/build-tools/35.0.0",
+            "root/android-sdk/cmdline-tools/latest/bin",
+            "root/android-sdk/platform-tools",
+            "opt/gradle/gradle-8.14.3/bin",
+            "opt/jdk-17.0.20.1+1/bin",
+        ).forEach { relative ->
+            File(base, relative).listFiles().orEmpty()
+                .filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                .forEach { runCatching { Os.chmod(it.absolutePath, 0b111101101) } }
+        }
+    }
+
+    /** Rejects writing through a symlinked parent component of [path] under [base]. */
+    private fun requireNoSymlinkParents(base: File, path: String) {
+        var current = base
+        for (segment in path.split('/').dropLast(1)) {
+            current = File(current, segment)
+            require(!java.nio.file.Files.isSymbolicLink(current.toPath())) {
+                str(R.string.rt_import_android_invalid_entry, path, "parent is a symlink")
+            }
+            require(!current.exists() || current.isDirectory) {
+                str(R.string.rt_import_android_invalid_entry, path, "parent is not a directory")
+            }
+        }
+    }
+
+    /** Deletes a file tree without following symlinks into their targets. */
+    private fun deleteTreeNoFollow(file: File) {
+        if (java.nio.file.Files.isSymbolicLink(file.toPath()) || !file.isDirectory) {
+            if (file.exists() || java.nio.file.Files.isSymbolicLink(file.toPath())) file.delete()
+            return
+        }
+        file.listFiles().orEmpty().forEach(::deleteTreeNoFollow)
+        file.delete()
+    }
+
+    /**
      * Removes an optional development stack without touching projects or the core
      * Node.js/Git runtime. Package-backed stacks are purged through dpkg; bundled
      * stacks remove only their dedicated SDK/language directories.
@@ -773,7 +1048,7 @@ class RuntimeInstaller(private val context: Context) {
             DevStack.ANDROID -> removeAndroidStack()
             DevStack.CPP -> aptRemove(
                 runtime.proot,
-                listOf("build-essential", "gcc", "g++", "gcc-10", "g++-10", "make", "cmake", "gdb"),
+                listOf("build-essential", "gcc", "g++", "make", "cmake", "gdb"),
                 0.45f,
                 onProgress,
             )
@@ -887,16 +1162,16 @@ class RuntimeInstaller(private val context: Context) {
             DevStack.CPP -> {
                 aptInstall(
                     proot,
-                    // Node 24's native addons (node-gyp) need C++20 and Python;
-                    // Ubuntu 20.04's default GCC 9 cannot build them.
-                    listOf("build-essential", "gcc-10", "g++-10", "python3", "cmake", "gdb"),
+                    // Ubuntu 24.04's default GCC 13 supports the C++20 mode
+                    // Node 24 native addons (node-gyp) need.
+                    listOf("build-essential", "python3", "cmake", "gdb"),
                     str(R.string.rt_install_cpp),
                     from,
                     onProgress,
                 )
                 verifyGuest(
                     proot,
-                    "gcc --version && g++ --version && gcc-10 --version && g++-10 --version && python3 --version && make --version && cmake --version",
+                    "gcc --version && g++ --version && python3 --version && make --version && cmake --version",
                     str(R.string.rt_install_verify_failed, "C/C++"),
                 )
             }
@@ -1044,7 +1319,7 @@ class RuntimeInstaller(private val context: Context) {
         to: Float,
         onProgress: suspend (RuntimeInstallProgress) -> Unit,
     ): File {
-        val useEmbedded = preferEmbedded || BuildConfig.OFFLINE_RUNTIME_BUNDLES
+        val useEmbedded = bundle.embedded || preferEmbedded || BuildConfig.OFFLINE_RUNTIME_BUNDLES
         if (useEmbedded) {
             downloads.mkdirs()
             val destination = File(downloads, bundle.fileName)
@@ -1182,10 +1457,17 @@ class RuntimeInstaller(private val context: Context) {
         val existingLines = properties.readTextOrNull()?.lineSequence()?.toList().orEmpty()
         val managedLines = listOf(
             "$ANDROID_AAPT2_PROPERTY=$ANDROID_AAPT2_GUEST_PATH",
-            "$GRADLE_JVMARGS_PROPERTY=-Xmx512m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8",
-            "$GRADLE_WORKERS_PROPERTY=2",
-            "$GRADLE_PARALLEL_PROPERTY=false",
+            // Balanced profile for 8 GB devices in PRoot: 1.5 GB Gradle heap,
+            // 4 workers, parallel + build cache + daemon. Kotlin stays
+            // in-process so no extra compiler daemon competes for RAM and
+            // survives PRoot path changes; incremental compile stays on.
+            "$GRADLE_JVMARGS_PROPERTY=-Xmx1536m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8",
+            "$GRADLE_WORKERS_PROPERTY=4",
+            "$GRADLE_PARALLEL_PROPERTY=true",
+            "$GRADLE_CACHE_PROPERTY=true",
+            "$GRADLE_DAEMON_PROPERTY=true",
             "$KOTLIN_EXECUTION_PROPERTY=in-process",
+            "$KOTLIN_INCREMENTAL_PROPERTY=true",
         )
         val updatedLines = existingLines.filterNot(::isManagedAndroidGradleProperty) + managedLines
         if (existingLines == updatedLines) return
@@ -1222,7 +1504,7 @@ class RuntimeInstaller(private val context: Context) {
 
     fun isStackInstalled(stack: DevStack): Boolean {
         if (readDevStackState()[stack.name] != true) return false
-        // Older C/C++ installs lack GCC 10 and Python, which native npm packages need.
+        // C/C++ installs need the default compiler and Python for native npm packages.
         if (stack == DevStack.CPP) return hasNativeAddonToolchain(rootfs)
         if (stack != DevStack.ANDROID) return true
         return File(rootfs, "root/.pocket-android-tools-version").readTextOrNull() == ANDROID_TOOLS_VERSION &&
@@ -1234,8 +1516,8 @@ class RuntimeInstaller(private val context: Context) {
     }
 
     private fun hasNativeAddonToolchain(targetRootfs: File): Boolean =
-        File(targetRootfs, "usr/bin/gcc-10").canExecute() &&
-            File(targetRootfs, "usr/bin/g++-10").canExecute() &&
+        File(targetRootfs, "usr/bin/gcc").canExecute() &&
+            File(targetRootfs, "usr/bin/g++").canExecute() &&
             File(targetRootfs, "usr/bin/python3").canExecute()
 
     private fun readDevStackState(): MutableMap<String, Boolean> {
@@ -1507,7 +1789,7 @@ class RuntimeInstaller(private val context: Context) {
     }
 
     /**
-     * Ubuntu 20.04 uses a merged-/usr layout. A partially extracted or upgraded
+     * Ubuntu 24.04 uses a merged-/usr layout. A partially extracted or upgraded
      * runtime can lose these top-level links while all readiness markers remain,
      * making every ELF executable misleadingly fail with ENOENT. Restore only
      * the known Ubuntu compatibility links and never replace real directories.
@@ -1670,11 +1952,11 @@ class RuntimeInstaller(private val context: Context) {
                 // Also protects any glibc helper Claude starts later.
                 put("GLIBC_TUNABLES", "glibc.pthread.rseq=0")
                 if (hasNativeAddonToolchain(rootfs)) {
-                    // node-gyp compiles native npm packages with $CC/$CXX and
-                    // Node 24 headers need C++20, which Ubuntu's default GCC 9 lacks.
+                    // node-gyp compiles native npm packages with $CC/$CXX.
+                    // Ubuntu 24.04's default GCC supports Node 24's C++20 headers.
                     // It finds python3 on PATH; npm 11 rejects npm_config_python.
-                    put("CC", "/usr/bin/gcc-10")
-                    put("CXX", "/usr/bin/g++-10")
+                    put("CC", "/usr/bin/gcc")
+                    put("CXX", "/usr/bin/g++")
                 }
                 // agy otherwise replaces its own binary in the background on any
                 // run, moving users to an untested release behind the installed
@@ -1999,15 +2281,15 @@ printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decis
         private const val GITHUB_CLI_RELEASE_SHA256 = "ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961"
         private const val LEGACY_README = "# Pocket Dev project\n\nThis project is managed locally on Android.\n"
         private const val LEGACY_INDEX = "<!doctype html><title>Pocket Dev</title><h1>Hello from Android</h1>\n"
-        private const val ROOTFS_VERSION = "ubuntu-20.04.5-arm64"
-        private const val ROOTFS_FILE = "ubuntu-base-20.04.5-base-arm64.tar.gz"
-        private const val ROOTFS_URL = "https://cdimage.ubuntu.com/ubuntu-base/releases/20.04/release/$ROOTFS_FILE"
-        private const val ROOTFS_SHA256 = "f9b999afb4c4b10193087ea8c11be36d688f19e609b05179b571f29357954b52"
+        private const val ROOTFS_VERSION = "ubuntu-24.04.5-arm64"
+        private const val ROOTFS_FILE = "ubuntu-base-24.04.5-base-arm64.tar.gz"
+        private const val ROOTFS_URL = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$ROOTFS_FILE"
+        private const val ROOTFS_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
         private const val NODE_VERSION = "v24.19.0"
         private const val LANGUAGE_TOOLS_VERSION = "node-v24.19.0-python3-v1"
-        private const val CORE_TOOLS_VERSION = "core-bundle-2026.09.5"
-        private const val LEGACY_CORE_TOOLS_VERSION = "core-bundle-2026.09.4"
-        private const val SYSTEM_UPGRADE_VERSION = "ubuntu-maintenance-v1"
+        private const val CORE_TOOLS_VERSION = "core-bundle-ubuntu24-2026.12.1"
+        private const val LEGACY_CORE_TOOLS_VERSION = "core-bundle-2026.09.5"
+        private const val SYSTEM_UPGRADE_VERSION = "ubuntu24-maintenance-v1"
         private const val ANDROID_TOOLS_VERSION = "sdk36-build-tools35-gradle8.14.3-maven-2026.09"
         private const val ANDROID_ASSET_BASE = "https://appdevforall.org/dev-assets/debug"
         private const val ANDROID_SDK_URL = "$ANDROID_ASSET_BASE/android-sdk-arm64-v8a.zip"
@@ -2020,13 +2302,19 @@ printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decis
         private const val GRADLE_JVMARGS_PROPERTY = "org.gradle.jvmargs"
         private const val GRADLE_WORKERS_PROPERTY = "org.gradle.workers.max"
         private const val GRADLE_PARALLEL_PROPERTY = "org.gradle.parallel"
+        private const val GRADLE_CACHE_PROPERTY = "org.gradle.caching"
+        private const val GRADLE_DAEMON_PROPERTY = "org.gradle.daemon"
+        private const val KOTLIN_INCREMENTAL_PROPERTY = "kotlin.incremental"
         private const val KOTLIN_EXECUTION_PROPERTY = "kotlin.compiler.execution.strategy"
         private val MANAGED_ANDROID_GRADLE_PROPERTIES = setOf(
             ANDROID_AAPT2_PROPERTY,
             GRADLE_JVMARGS_PROPERTY,
             GRADLE_WORKERS_PROPERTY,
             GRADLE_PARALLEL_PROPERTY,
+            GRADLE_CACHE_PROPERTY,
+            GRADLE_DAEMON_PROPERTY,
             KOTLIN_EXECUTION_PROPERTY,
+            KOTLIN_INCREMENTAL_PROPERTY,
         )
         private const val ANDROID_AAPT2_GUEST_PATH = "/root/android-sdk/build-tools/35.0.0/aapt2"
         private const val ANDROID_AAPT2_HOST_PATH = "root/android-sdk/build-tools/35.0.0/aapt2"
@@ -2036,9 +2324,10 @@ printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decis
         private const val DSH_ANDROID_COMPATIBILITY_VERSION = "copyfile-excl-v1"
         private val CORE_BUNDLE = RuntimeBundle(
             label = "Core",
-            fileName = "pocketdev-core-arm64-2026.09.5.tar.zst",
-            sha256 = "df0cf7251c74f82d424231e3804114a4ca66b16130eea9abab11e220dc7ac012",
-            compressedBytes = 72_185_773L,
+            fileName = "pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst",
+            sha256 = "118f939a44c91eef63059c293add4649b1d37e2e196001ff588d6de9a98fdaa6",
+            compressedBytes = 74_680_254L,
+            embedded = true,
         )
         private const val CLAUDE_BUNDLED_VERSION = "2.1.316"
         private const val CLAUDE_GUEST_PATH = "/usr/local/bin/claude"

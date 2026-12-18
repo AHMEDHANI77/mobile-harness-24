@@ -33,14 +33,22 @@ val hasUploadSigning = listOf(
 ).all { !it.isNullOrBlank() }
 val runtimeReleaseBaseUrl =
     "https://github.com/techjarves/Mobile-Harness/releases/download/runtime-2026.09.4"
-val appUpdateManifestUrl =
-    "https://github.com/techjarves/Mobile-Harness/releases/latest/download/mobile-harness-update.json"
+// This side-by-side Ubuntu 24.04 trial must not offer the upstream APK as an
+// update: it has a different applicationId and signing key.
+val appUpdateManifestUrl = ""
 val runtimeBundleDir = rootProject.layout.projectDirectory.dir("dist/runtime-bundles")
 val generatedRuntimeAssets = layout.buildDirectory.dir("generated/runtime-assets")
 
+// The online trial embeds only the locally built Ubuntu 24.04 Core bundle.
+// Optional Claude/Python/Android/DSH bundles still download from upstream.
+val prepareOnlineRuntimeAssets = tasks.register<Sync>("prepareOnlineRuntimeAssets") {
+    from(runtimeBundleDir.file("pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst"))
+    into(generatedRuntimeAssets.map { it.dir("online/runtime") })
+}
+
 val prepareOfflineRuntimeAssets = tasks.register<Sync>("prepareOfflineRuntimeAssets") {
     from(
-        runtimeBundleDir.file("pocketdev-core-arm64-2026.09.5.tar.zst"),
+        runtimeBundleDir.file("pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst"),
         runtimeBundleDir.file("pocketdev-claude-arm64-2026.11.1.tar.zst"),
         runtimeBundleDir.file("pocketdev-python-arm64-2026.09.2.tar.zst"),
         runtimeBundleDir.file("pocketdev-android-arm64-2026.09.1.tar.zst"),
@@ -78,15 +86,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.jarves.mh"
+        applicationId = "com.jarves.mh.ubuntu24"
         minSdk = 28
         // The direct APK retains the proven target-28 PRoot execution path. The
         // Play build targets current Android while its runtime path is validated.
         targetSdk = if (playBuild) 36 else 28
         // Keep literal defaults so F-Droid's static manifest parser can detect
         // the tagged release. Gradle properties may still override Play builds.
-        versionCode = 12
-        versionName = "1.0.11"
+        versionCode = 1203
+        versionName = "1.0.11-ubuntu24.2.1"
         providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()?.let { versionCode = it }
         providers.gradleProperty("appVersionName").orNull?.let { versionName = it }
 
@@ -123,6 +131,7 @@ android {
         }
     }
 
+    sourceSets.getByName("online").assets.srcDir(generatedRuntimeAssets.map { it.dir("online") })
     sourceSets.getByName("offline").assets.srcDir(generatedRuntimeAssets.map { it.dir("offline") })
 
     buildTypes {
@@ -164,6 +173,12 @@ android {
     packaging.jniLibs.useLegacyPackaging = true
     androidResources.noCompress += "zst"
 }
+
+tasks.matching { it.name.startsWith("mergeOnline") && it.name.endsWith("Assets") }
+    .configureEach { dependsOn(prepareOnlineRuntimeAssets) }
+
+tasks.matching { it.name.contains("Online") && it.name.contains("lint", ignoreCase = true) }
+    .configureEach { dependsOn(prepareOnlineRuntimeAssets) }
 
 tasks.matching { it.name.startsWith("mergeOffline") && it.name.endsWith("Assets") }
     .configureEach { dependsOn(prepareOfflineRuntimeAssets) }

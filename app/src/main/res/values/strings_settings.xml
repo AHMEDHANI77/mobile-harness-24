@@ -102,6 +102,8 @@
     <string name="st_toggle_visibility">Toggle visibility</string>
     <string name="st_token_name">Token name</string>
     <string name="st_tools_included_note">Node.js, npm, Git, and Claude Code are included.</string>
+    <string name="st_import_android_stack">Import Android Stack from a file</string>
+    <string name="st_import_android_stack_note">Already have android-stack-backup.tar.gz on this phone (for example in Downloads)? Import it here instead of downloading about 570 MB again. The file itself is kept as is.</string>
     <string name="st_transfer_progress">%1$s of %2$s</string>
     <string name="st_transfer_speed_eta">%1$s · %2$s left</string>
     <string name="st_update_agent">Update %1$s</string>

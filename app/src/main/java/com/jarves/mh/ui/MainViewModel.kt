@@ -62,6 +62,13 @@ import com.jarves.mh.runtime.NativeSpawnProcess
 import com.jarves.mh.runtime.WorkspaceGit
 import com.jarves.mh.runtime.WorkspaceGitDiff
 import com.jarves.mh.runtime.WorkspaceGitStatus
+import com.jarves.mh.runtime.GitHubActionsRun
+import com.jarves.mh.runtime.githubAuthHasWorkflowScope
+import com.jarves.mh.runtime.installAndroidGitHubFiles
+import com.jarves.mh.runtime.isValidGitHubRepoName
+import com.jarves.mh.runtime.parseGitHubActionsRun
+import com.jarves.mh.runtime.parseGitHubRemote
+import com.jarves.mh.runtime.readGitOriginAndBranch
 import com.jarves.mh.runtime.RuntimeInstallProgress
 import com.jarves.mh.runtime.RuntimeInstaller
 import com.jarves.mh.runtime.RuntimeSetupController
@@ -319,6 +326,15 @@ data class AppUiState(
     val githubMessage: String? = null,
     val githubRepositories: List<GitHubRepository> = emptyList(),
     val githubRepositoriesLoading: Boolean = false,
+    val githubHasWorkflowScope: Boolean? = null,
+    val projectGitHubOrigin: String? = null,
+    val projectGitHubBranch: String? = null,
+    val projectGitHubBusy: Boolean = false,
+    val projectGitHubMessage: String? = null,
+    val githubActionsRun: GitHubActionsRun? = null,
+    val githubActionsBusy: Boolean = false,
+    val githubActionsMessage: String? = null,
+    val githubActionsFailureLog: String? = null,
     val activeProject: Project? = null,
     val workspaceVisible: Boolean = false,
     val readOnlyProject: Project? = null,
@@ -877,7 +893,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Runs in the project terminal so the user sees git's own output. Uses the GitHub account
      * connected in Settings (through gh's credential helper) when there is one.
      */
-    fun commitAndPushProject(message: String) {
+    fun commitAndPushProject(message: String, selectedPaths: List<String>? = null) {
         val project = _state.value.activeProject ?: return
         if (_state.value.projectTerminalRunning || _state.value.androidBuildRunning || _state.value.isRunning) return
         val commitMessage = message.trim().ifBlank { str(R.string.git_default_commit_message) }
@@ -885,7 +901,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val written = runCatching {
             val hostScript = File(installer.installedRuntime().rootfs, scriptPath.removePrefix("/"))
             hostScript.parentFile?.mkdirs()
-            hostScript.writeText(gitCommitAndPushScript(commitMessage, RuntimeInstaller.GITHUB_CLI_GUEST_PATH))
+            hostScript.writeText(gitCommitAndPushScript(commitMessage, RuntimeInstaller.GITHUB_CLI_GUEST_PATH, selectedPaths))
         }.isSuccess
         if (!written) {
             _state.update { it.copy(toastMessage = str(R.string.vm_linux_not_ready)) }
@@ -897,6 +913,260 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(toastMessage = if (exitCode == 0) str(R.string.git_push_done) else str(R.string.git_push_failed))
             }
+            refreshProjectFiles()
+            refreshProjectGitHubInfo()
+        }
+    }
+
+    fun refreshProjectGitHubInfo() {
+        val project = _state.value.activeProject ?: return
+        viewModelScope.launch {
+            val (origin, branch) = withContext(Dispatchers.IO) {
+                runCatching { readGitOriginAndBranch(projectWorkspaceRoot(project)) }.getOrDefault(null to null)
+            }
+            if (_state.value.activeProject?.id == project.id) {
+                _state.update { it.copy(projectGitHubOrigin = origin, projectGitHubBranch = branch) }
+            }
+        }
+    }
+
+    fun addAndroidWorkflowToProject() {
+        val project = _state.value.activeProject ?: return
+        if (_state.value.projectGitHubBusy) return
+        _state.update { it.copy(projectGitHubBusy = true, projectGitHubMessage = str(R.string.git_github_busy)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = projectWorkspaceRoot(project)
+                    val androidRoot = findAndroidProjectRoot(root)
+                    val workingDir = androidRoot?.relativeTo(root)?.invariantSeparatorsPath?.ifBlank { "." } ?: "."
+                    installAndroidGitHubFiles(root, workingDir)
+                }
+            }
+            _state.update {
+                it.copy(
+                    projectGitHubBusy = false,
+                    projectGitHubMessage = result.fold(
+                        onSuccess = { key ->
+                            if (key == "workflow-exists") str(R.string.git_workflow_exists) else str(R.string.git_workflow_added)
+                        },
+                        onFailure = { error -> error.message ?: str(R.string.git_push_failed) },
+                    ),
+                    toastMessage = result.getOrNull()?.let { key ->
+                        if (key == "workflow-exists") str(R.string.git_workflow_exists) else str(R.string.git_workflow_added)
+                    },
+                )
+            }
+            refreshProjectFiles()
+        }
+    }
+
+    fun createGitHubRepoForProject(name: String, privateRepo: Boolean, addWorkflow: Boolean) {
+        val project = _state.value.activeProject ?: return
+        if (_state.value.projectGitHubBusy) return
+        val repoName = name.trim()
+        if (!isValidGitHubRepoName(repoName)) {
+            _state.update { it.copy(projectGitHubMessage = str(R.string.git_repo_name_invalid)) }
+            return
+        }
+        if (_state.value.githubAuthStatus != GitHubAuthStatus.CONNECTED) {
+            _state.update { it.copy(projectGitHubMessage = str(R.string.git_connect_first)) }
+            return
+        }
+        _state.update { it.copy(projectGitHubBusy = true, projectGitHubMessage = str(R.string.git_github_busy)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = projectWorkspaceRoot(project)
+                    val (origin, _) = readGitOriginAndBranch(root)
+                    check(origin.isNullOrBlank()) { str(R.string.git_origin_exists, origin.orEmpty()) }
+                    if (addWorkflow) {
+                        val androidRoot = findAndroidProjectRoot(root)
+                        val workingDir = androidRoot?.relativeTo(root)?.invariantSeparatorsPath?.ifBlank { "." } ?: "."
+                        installAndroidGitHubFiles(root, workingDir)
+                    }
+                    val visibility = if (privateRepo) "--private" else "--public"
+                    val script = """
+                        set -u
+                        export GIT_TERMINAL_PROMPT=0
+                        gh=${'$'}{MH_GH:-${RuntimeInstaller.GITHUB_CLI_GUEST_PATH}}
+                        "${'$'}gh" auth setup-git >/dev/null 2>&1 || true
+                        if [ ! -d .git ]; then git init -b main >/dev/null || git init >/dev/null; fi
+                        if git remote get-url origin >/dev/null 2>&1; then echo ORIGIN_EXISTS; exit 4; fi
+                        "${'$'}gh" repo create '$repoName' $visibility --source=. --remote=origin
+                    """.trimIndent()
+                    val (exit, output) = runGuestBash(project, script)
+                    check(exit == 0) {
+                        if ("ORIGIN_EXISTS" in output) str(R.string.git_origin_exists, origin.orEmpty())
+                        else output.lineSequence().lastOrNull { it.isNotBlank() } ?: str(R.string.git_repo_create_failed)
+                    }
+                    readGitOriginAndBranch(root)
+                }
+            }
+            result.onSuccess { (origin, branch) ->
+                _state.update {
+                    it.copy(
+                        projectGitHubBusy = false,
+                        projectGitHubOrigin = origin,
+                        projectGitHubBranch = branch,
+                        projectGitHubMessage = str(R.string.git_repo_created),
+                        toastMessage = str(R.string.git_repo_created),
+                    )
+                }
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        projectGitHubBusy = false,
+                        projectGitHubMessage = error.message ?: str(R.string.git_repo_create_failed),
+                    )
+                }
+            }
+            refreshProjectFiles()
+        }
+    }
+
+    fun refreshGitHubActions() {
+        val project = _state.value.activeProject ?: return
+        if (_state.value.githubActionsBusy) return
+        _state.update { it.copy(githubActionsBusy = true, githubActionsMessage = str(R.string.git_actions_busy)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = projectWorkspaceRoot(project)
+                    val (origin, branch) = readGitOriginAndBranch(root)
+                    val repo = parseGitHubRemote(origin) ?: error(str(R.string.git_no_origin))
+                    val args = buildList {
+                        addAll(listOf("run", "list", "--repo", repo, "--limit", "1"))
+                        branch?.takeIf(String::isNotBlank)?.let { addAll(listOf("--branch", it)) }
+                        addAll(listOf("--json", "databaseId,status,conclusion,workflowName,headBranch,headSha,url,createdAt"))
+                    }
+                    val (exit, output) = runGitHubCli(args)
+                    check(exit == 0) {
+                        output.lineSequence().lastOrNull { it.isNotBlank() } ?: str(R.string.git_actions_none)
+                    }
+                    parseGitHubActionsRun(output)
+                }
+            }
+            result.onSuccess { run ->
+                _state.update {
+                    it.copy(
+                        githubActionsBusy = false,
+                        githubActionsRun = run,
+                        githubActionsFailureLog = if (run?.isFailure == true) it.githubActionsFailureLog else null,
+                        githubActionsMessage = when {
+                            run == null -> str(R.string.git_actions_none)
+                            run.isRunning -> str(R.string.git_actions_running, run.workflowName)
+                            run.isSuccess -> str(R.string.git_actions_success, run.workflowName)
+                            else -> str(R.string.git_actions_failed, run.workflowName)
+                        },
+                    )
+                }
+                if (run?.isFailure == true) loadGitHubActionsFailureLog(run)
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        githubActionsBusy = false,
+                        githubActionsMessage = error.message ?: str(R.string.git_actions_none),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadGitHubActionsFailureLog(run: GitHubActionsRun) {
+        val project = _state.value.activeProject ?: return
+        viewModelScope.launch {
+            val log = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (origin, _) = readGitOriginAndBranch(projectWorkspaceRoot(project))
+                    val repo = parseGitHubRemote(origin) ?: return@runCatching null
+                    val (exit, output) = runGitHubCli(listOf("run", "view", run.id.toString(), "--repo", repo, "--log-failed"))
+                    if (exit != 0) null else output.lineSequence().toList().takeLast(120).joinToString("\n").takeLast(12_000)
+                }.getOrNull()
+            }
+            if (_state.value.githubActionsRun?.id == run.id) {
+                _state.update { it.copy(githubActionsFailureLog = log) }
+            }
+        }
+    }
+
+    fun copyGitHubActionsFailureLog() {
+        val run = _state.value.githubActionsRun
+        val log = _state.value.githubActionsFailureLog
+        val text = buildString {
+            appendLine("GitHub Actions failed: ${run?.workflowName ?: "Android CI"}")
+            run?.url?.takeIf(String::isNotBlank)?.let { appendLine(it) }
+            appendLine()
+            append(log ?: _state.value.githubActionsMessage ?: "No failure log available yet.")
+        }
+        copyToClipboard("GitHub Actions failure", text)
+        _state.update { it.copy(toastMessage = str(R.string.git_failure_copied)) }
+    }
+
+    fun downloadAndInstallGitHubActionsApk() {
+        val project = _state.value.activeProject ?: return
+        val run = _state.value.githubActionsRun ?: return
+        if (_state.value.githubActionsBusy || !run.isSuccess) return
+        _state.update { it.copy(githubActionsBusy = true, githubActionsMessage = str(R.string.git_actions_busy)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = projectWorkspaceRoot(project)
+                    val (origin, _) = readGitOriginAndBranch(root)
+                    val repo = parseGitHubRemote(origin) ?: error(str(R.string.git_no_origin))
+                    val hostDir = File(root, ".mobile-harness-actions/${run.id}")
+                    hostDir.deleteRecursively()
+                    hostDir.mkdirs()
+                    val guestDir = "${projectGuestRoot(project)}/.mobile-harness-actions/${run.id}"
+                    val (exit, output) = runGitHubCli(
+                        listOf("run", "download", run.id.toString(), "--repo", repo, "--dir", guestDir),
+                        workspace = root,
+                        guestWorkspacePath = projectGuestRoot(project),
+                    )
+                    check(exit == 0) {
+                        output.lineSequence().lastOrNull { it.isNotBlank() } ?: str(R.string.git_actions_apk_not_found)
+                    }
+                    val apk = hostDir.walkTopDown()
+                        .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) && it.length() > 0L }
+                        .maxByOrNull { it.lastModified() }
+                        ?: error(str(R.string.git_actions_apk_not_found))
+                    AndroidAppInstaller.install(getApplication(), apk, launchAfterInstall = true)
+                    apk
+                }
+            }
+            _state.update {
+                it.copy(
+                    githubActionsBusy = false,
+                    githubActionsMessage = result.fold(
+                        onSuccess = { str(R.string.git_actions_install_started) },
+                        onFailure = { error -> error.message ?: str(R.string.git_actions_apk_not_found) },
+                    ),
+                    toastMessage = result.getOrNull()?.let { str(R.string.git_actions_install_started) },
+                )
+            }
+        }
+    }
+
+    /** Runs bash inside the project guest workspace and returns exit + sanitized output. */
+    private fun runGuestBash(project: Project, script: String): Pair<Int, String> {
+        val runtime = installer.installedRuntime()
+        val outputFile = File(getApplication<Application>().cacheDir, "guest-bash-${System.nanoTime()}.log")
+        return try {
+            val process = installer.process(
+                runtime.proot,
+                runtime.rootfs,
+                projectWorkspaceRoot(project),
+                githubCliEnvironment() + mapOf("MH_GH" to RuntimeInstaller.GITHUB_CLI_GUEST_PATH),
+                listOf("/usr/bin/bash", "-lc", script),
+                guestWorkspacePath = projectGuestRoot(project),
+                emulateHardLinks = false,
+                outputFile = outputFile,
+            )
+            process.outputStream.close()
+            val exit = process.waitFor()
+            exit to sanitizeTerminalOutput(outputFile.readTailText(MAX_PROCESS_OUTPUT_BYTES)).trim()
+        } finally {
+            outputFile.delete()
         }
     }
 
@@ -2958,6 +3228,93 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Imports a user-picked `android-stack-backup.tar.gz` (Settings) instead of
+     * re-downloading the Android stack. Extraction runs on IO with the same
+     * progress state as a stack install; the picked file is left untouched.
+     */
+    fun importAndroidStack(uri: Uri) {
+        if (_state.value.devStackInstalling != null) return
+        if (_state.value.isRunning || _state.value.projectTerminalRunning || _state.value.androidBuildRunning) {
+            _state.update { it.copy(toastMessage = str(R.string.vm_stop_before_importing_android_stack)) }
+            return
+        }
+        _state.update {
+            it.copy(
+                devStackInstalling = DevStack.ANDROID,
+                devStackRemoving = false,
+                devStackMessage = str(R.string.rt_import_android_extracting),
+                devStackProgress = 0f,
+                devStackBytes = null,
+                devStackBytesPerSecond = null,
+            )
+        }
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val totalBytes = runCatching {
+                        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) {
+                                cursor.getLong(index).takeIf { it > 0 }
+                            } else {
+                                null
+                            }
+                        }
+                    }.getOrNull()
+                    val input = resolver.openInputStream(uri)
+                        ?: error(str(R.string.vm_import_android_stack_open_failed))
+                    input.use { stream ->
+                        installer.importAndroidStack(stream, totalBytes) { progress ->
+                            _state.update { current ->
+                                current.copy(
+                                    devStackMessage = progress.message,
+                                    devStackProgress = progress.fraction.coerceIn(0f, 1f),
+                                    devStackBytes = progress.totalBytes?.let { total ->
+                                        (progress.downloadedBytes ?: 0L) to total
+                                    },
+                                    devStackBytesPerSecond = null,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (result.isSuccess) {
+                val selected = _state.value.selectedDevStacks + DevStack.ANDROID
+                preferences.selectedDevStacks = selected.map { it.name }.toSet()
+            }
+            val message = result.fold(
+                onSuccess = { str(R.string.vm_import_android_stack_done) },
+                onFailure = { error ->
+                    str(
+                        R.string.vm_import_android_stack_failed,
+                        error.message?.take(300) ?: str(R.string.vm_import_android_stack_open_failed),
+                    )
+                },
+            )
+            _state.update { current ->
+                current.copy(
+                    selectedDevStacks = if (result.isSuccess) {
+                        current.selectedDevStacks + DevStack.ANDROID
+                    } else {
+                        current.selectedDevStacks
+                    },
+                    // Refresh from disk so a failed import never claims success.
+                    installedDevStacks = installer.installedStacks(),
+                    devStackInstalling = null,
+                    devStackRemoving = false,
+                    devStackProgress = 0f,
+                    devStackBytes = null,
+                    devStackBytesPerSecond = null,
+                    devStackMessage = message,
+                    toastMessage = message,
+                )
+            }
+        }
+    }
+
     /** Removes an optional toolchain after the Settings confirmation dialog. */
     fun removeDevStack(stack: DevStack) {
         if (_state.value.devStackInstalling != null || stack == DevStack.WEB) return
@@ -3712,7 +4069,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return uri.toASCIIString()
     }
 
-    fun startGitHubLogin() {
+    fun startGitHubLogin() = startGitHubAuth(refreshScopes = false)
+
+    /** Re-runs device authorization asking for the workflow scope on an existing login. */
+    fun refreshGitHubWorkflowScope() = startGitHubAuth(refreshScopes = true)
+
+    private fun startGitHubAuth(refreshScopes: Boolean) {
         if (_state.value.githubAuthStatus == GitHubAuthStatus.STARTING || _state.value.githubAuthStatus == GitHubAuthStatus.AWAITING_USER) return
         _state.update { it.copy(githubAuthStatus = GitHubAuthStatus.STARTING, githubMessage = str(R.string.vm_github_preparing_signin)) }
         startGitHubForegroundOperation()
@@ -3731,14 +4093,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         runtime.rootfs,
                         workspace,
                         githubCliEnvironment(),
-                        listOf(
-                            RuntimeInstaller.GITHUB_CLI_GUEST_PATH,
-                            "auth", "login",
-                            "--hostname", "github.com",
-                            "--git-protocol", "https",
-                            "--web",
-                            "--insecure-storage",
-                        ),
+                        buildList {
+                            add(RuntimeInstaller.GITHUB_CLI_GUEST_PATH)
+                            if (refreshScopes) {
+                                addAll(listOf("auth", "refresh", "--hostname", "github.com", "--scopes", "workflow"))
+                            } else {
+                                addAll(
+                                    listOf(
+                                        "auth", "login",
+                                        "--hostname", "github.com",
+                                        "--git-protocol", "https",
+                                        "--web",
+                                        "--insecure-storage",
+                                        "--scopes", "workflow",
+                                    ),
+                                )
+                            }
+                        },
                         guestWorkspacePath = "/workspace/github-auth",
                         outputFile = outputFile,
                     )
@@ -3779,8 +4150,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         val exit = process.waitFor()
                         check(exit == 0) {
-                            sanitizeTerminalOutput(captured.toString()).lineSequence().lastOrNull { it.isNotBlank() }
-                                ?: str(R.string.vm_github_signin_failed_exit, exit)
+                            val output = sanitizeTerminalOutput(captured.toString())
+                            if (listOf("connection abort", "connection reset", "eof", "timed out", "timeout", "network is unreachable")
+                                    .any { it in output.lowercase() }
+                            ) {
+                                str(R.string.git_auth_connection_lost)
+                            } else {
+                                output.lineSequence().lastOrNull { it.isNotBlank() }
+                                    ?: str(R.string.vm_github_signin_failed_exit, exit)
+                            }
                         }
                     } finally {
                         githubAuthProcess = null
@@ -3798,6 +4176,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         githubUserCode = null,
                         githubVerificationUri = null,
                         githubMessage = str(R.string.vm_github_connected_as, login),
+                        githubHasWorkflowScope = true,
                     )
                 }
                 refreshGitHubRepositories()
@@ -3896,6 +4275,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshGitHubConnection() = withContext(Dispatchers.IO) {
         if (!installer.isGitHubCliInstalled()) return@withContext
         val login = runCatching { githubAccountLogin() }.getOrNull()
+        val hasWorkflowScope = if (login.isNullOrBlank()) null else runCatching {
+            githubAuthHasWorkflowScope(runGitHubCli(listOf("auth", "status")).second)
+        }.getOrNull()
         if (login.isNullOrBlank()) {
             preferences.githubLogin = ""
             _state.update { it.copy(githubAuthStatus = GitHubAuthStatus.DISCONNECTED, githubLogin = null) }
@@ -3905,7 +4287,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     githubAuthStatus = GitHubAuthStatus.CONNECTED,
                     githubLogin = login,
-                    githubMessage = str(R.string.vm_github_connected_as, login),
+                    githubMessage = if (hasWorkflowScope == false) {
+                        str(R.string.git_workflow_scope_needed)
+                    } else {
+                        str(R.string.vm_github_connected_as, login)
+                    },
+                    githubHasWorkflowScope = hasWorkflowScope,
                 )
             }
         }
@@ -3919,11 +4306,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "BROWSER" to "/bin/false",
     )
 
-    private fun runGitHubCli(arguments: List<String>): Pair<Int, String> {
+    private fun runGitHubCli(
+        arguments: List<String>,
+        workspace: File = File(getApplication<Application>().filesDir, "workspaces/github-auth").apply { mkdirs() },
+        guestWorkspacePath: String = "/workspace/github-auth",
+    ): Pair<Int, String> {
         check(installer.isGitHubCliInstalled()) { str(R.string.vm_github_cli_missing) }
         val runtime = installer.installedRuntime()
         val outputFile = File(getApplication<Application>().cacheDir, "github-cli-${System.nanoTime()}.log")
-        val workspace = File(getApplication<Application>().filesDir, "workspaces/github-auth").apply { mkdirs() }
         return try {
             val process = installer.process(
                 runtime.proot,
@@ -3931,7 +4321,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 workspace,
                 githubCliEnvironment(),
                 listOf(RuntimeInstaller.GITHUB_CLI_GUEST_PATH) + arguments,
-                guestWorkspacePath = "/workspace/github-auth",
+                guestWorkspacePath = guestWorkspacePath,
+                emulateHardLinks = false,
                 outputFile = outputFile,
             )
             val exit = process.waitFor()
@@ -4215,6 +4606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 loadMissingFolderCounts(project, entries)
+                refreshProjectGitHubInfo()
             }
             if (isGitRepo && request == workspaceGitRefresh) {
                 val status = withContext(Dispatchers.IO) {
@@ -5711,15 +6103,38 @@ internal fun parseAntigravityModelList(lines: Sequence<String>): List<String> {
     }.distinct().toList()
 }
 
-/** Bash script for the Files tab's "Commit & push" action. [message] is quoted safely. */
-internal fun gitCommitAndPushScript(message: String, ghPath: String): String {
-    val quotedMessage = "'" + message.replace("'", "'\\''") + "'"
+/**
+ * Safe one-tap sync: fetch first, commit selected (or all) changes, merge the
+ * remote branch (fast-forward or rebase of the local commit), then push.
+ * Never force-pushes; on conflict it aborts the rebase and keeps local work.
+ */
+internal fun gitCommitAndPushScript(
+    message: String,
+    ghPath: String,
+    selectedPaths: List<String>? = null,
+): String {
+    fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+    val quotedMessage = quote(message)
+    val addCommand = if (selectedPaths == null) {
+        "git add -A || exit 1"
+    } else if (selectedPaths.isEmpty()) {
+        "true # no files selected"
+    } else {
+        "git add -- " + selectedPaths.joinToString(" ") { quote(it) } + " || exit 1"
+    }
+    val selective = if (selectedPaths == null) "0" else "1"
     return """
         set -u
+        export GIT_TERMINAL_PROMPT=0
         gh=${'$'}{MH_GH:-$ghPath}
+        fail_ar() { echo "❌ ${'$'}1"; echo "الخطوة التالية: ${'$'}2"; exit "${'$'}{3:-1}"; }
         if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-          echo "This project is not a Git repository."; exit 1
+          fail_ar "المشروع ده مش Git repository." "أنشئ مستودع GitHub من زر المزامنة أو اربط المشروع أولًا."
         fi
+        if ! git remote get-url origin >/dev/null 2>&1; then
+          fail_ar "المشروع غير مرتبط بـOrigin." "أنشئ مستودع GitHub من زر المزامنة عشان يتربط تلقائيًا."
+        fi
+        branch=${'$'}(git symbolic-ref --short -q HEAD || echo main)
         login=""
         if [ -x "${'$'}gh" ] && "${'$'}gh" auth status >/dev/null 2>&1; then
           "${'$'}gh" auth setup-git >/dev/null 2>&1 || true
@@ -5727,16 +6142,48 @@ internal fun gitCommitAndPushScript(message: String, ghPath: String): String {
         fi
         git config user.name >/dev/null 2>&1 || git config user.name "${'$'}{login:-Mobile Harness}"
         git config user.email >/dev/null 2>&1 || git config user.email "${'$'}{login:-mobile-harness}@users.noreply.github.com"
-        git add -A || exit 1
+        echo "⬇️ جلب آخر نسخة من GitHub…"
+        if ! git fetch origin 2>&1; then
+          fail_ar "تعذر جلب آخر نسخة من GitHub." "تأكد من الإنترنت وتسجيل دخول GitHub، ثم حاول المزامنة مرة أخرى."
+        fi
+        remote_ref="refs/remotes/origin/${'$'}branch"
+        has_remote=0; git rev-parse --verify -q "${'$'}remote_ref" >/dev/null && has_remote=1
+        $addCommand
         if git diff --cached --quiet; then
-          echo "Nothing new to commit."
+          echo "لا توجد تغييرات جديدة للـCommit."
         else
-          git commit -m $quotedMessage || exit 1
+          git commit -m $quotedMessage || fail_ar "فشل إنشاء الـCommit." "راجع رسالة Git أعلاه ثم حاول مرة أخرى."
         fi
-        if ! git remote get-url origin >/dev/null 2>&1; then
-          echo "No 'origin' remote is set. Add one with: git remote add origin <url>"; exit 1
+        if [ "${'$'}has_remote" = "1" ]; then
+          behind=${'$'}(git rev-list --count "HEAD..${'$'}remote_ref" 2>/dev/null || echo 0)
+          if [ "${'$'}behind" != "0" ]; then
+            if [ "$selective" = "1" ] && [ -n "${'$'}(git status --porcelain)" ]; then
+              fail_ar "نسختك متأخرة عن GitHub وفيه تغييرات غير مختارة." "اختر كل الملفات أو احفظ التغييرات الباقية، ثم اعمل مزامنة مرة أخرى. لم يتم حذف أي حاجة." 2
+            fi
+            echo "🔀 دمج ${'$'}behind تحديث من GitHub…"
+            if ! git merge --ff-only "${'$'}remote_ref" >/dev/null 2>&1; then
+              if ! git rebase "${'$'}remote_ref"; then
+                git rebase --abort >/dev/null 2>&1 || true
+                fail_ar "يوجد تعارض بين تعديلاتك ونسخة GitHub." "شغلك محفوظ في Commit محلي ولم يتم رفعه. حل التعارض يدويًا أو اطلب من Antigravity مراجعة الملفات المتعارضة، ثم اعمل مزامنة." 2
+              fi
+            fi
+          fi
         fi
-        GIT_TERMINAL_PROMPT=0 git push -u origin HEAD
+        echo "⬆️ رفع إلى GitHub…"
+        push_out=${'$'}(git push -u origin "HEAD:${'$'}branch" 2>&1); push_code=${'$'}?
+        echo "${'$'}push_out"
+        if [ "${'$'}push_code" != "0" ]; then
+          case "${'$'}push_out" in
+            *"workflow"*scope*|*"refusing to allow"*)
+              fail_ar "GitHub رفض الرفع لأن صلاحية Workflow غير مفعّلة." "اضغط تفعيل صلاحية Workflow ووافق على الكود، ثم اعمل مزامنة مرة أخرى." 3 ;;
+            *rejected*|*"non-fast-forward"*|*"fetch first"*)
+              fail_ar "GitHub رفض الرفع لأن النسخة البعيدة اتغيرت." "اعمل مزامنة مرة أخرى؛ سيتم جلب ودمج آخر نسخة قبل الرفع." 2 ;;
+            *"Authentication"*|*"authentication"*|*"Permission denied"*|*403*)
+              fail_ar "مشكلة في تسجيل دخول GitHub أو الصلاحيات." "أعد تسجيل دخول GitHub من التطبيق ثم اعمل مزامنة." 3 ;;
+            *)
+              fail_ar "فشل الرفع إلى GitHub." "راجع رسالة Git أعلاه، تأكد من الإنترنت، ثم حاول مرة أخرى." ;;
+          esac
+        fi
+        echo "✅ تمت المزامنة بنجاح."
     """.trimIndent() + "\n"
 }
-

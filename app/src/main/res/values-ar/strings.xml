@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mobile Harness</string>
+    <string name="app_name">Mobile Harness 24</string>
 
     <!-- Navigation / Bottom Tabs -->
     <string name="tab_projects">المشاريع</string>
@@ -144,7 +144,7 @@
     <string name="runtime_setup_ram_usable">%1$s جيجابايت قابلة للاستخدام</string>
     <string name="runtime_setup_processor">المعالج</string>
     <string name="runtime_setup_download_req">التنزيل المطلوب</string>
-    <string name="runtime_setup_download_range">149–774 ميغابايت</string>
+    <string name="runtime_setup_download_range">80–705 ميغابايت</string>
     <string name="runtime_setup_download_based_on_tools">بناءً على الأدوات التي تحددها</string>
     <string name="runtime_setup_continue_to_tools">المتابعة إلى إعداد الأدوات</string>
     <string name="runtime_setup_device_not_supported">الجهاز غير مدعوم</string>
@@ -152,8 +152,8 @@
     <string name="runtime_setup_toolchain_badge">إعداد حزم الأدوات</string>
     <string name="runtime_setup_choose_tools_title">اختر أدواتك</string>
     <string name="runtime_setup_choose_tools_desc">ابدأ بحجم خفيف. يمكنك تثبيت المزيد من حزم الأدوات لاحقًا من الإعدادات.</string>
-    <string name="runtime_setup_core_runtime">بيئة التشغيل الأساسية · 68.8 ميغابايت</string>
-    <string name="runtime_setup_core_runtime_download">بيئة التشغيل الأساسية · تنزيل 68.8 ميغابايت</string>
+    <string name="runtime_setup_core_runtime">بيئة التشغيل الأساسية · 71.2 ميغابايت</string>
+    <string name="runtime_setup_core_runtime_download">بيئة التشغيل الأساسية · تنزيل 71.2 ميغابايت</string>
     <string name="runtime_setup_coding_agent_badge">وكيل البرمجة</string>
     <string name="runtime_setup_coding_agent_note">يتم تنزيل الوكيل الاختياري المحدد فقط. يمكنك تثبيت الوكلاء أو التبديل بينهم لاحقًا من الإعدادات.</string>
     <string name="runtime_setup_optional_toolchains_badge">حزم أدوات اختيارية</string>

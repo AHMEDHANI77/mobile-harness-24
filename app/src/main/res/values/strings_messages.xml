@@ -54,6 +54,10 @@
     <string name="vm_antigravity_models_load_failed">Could not load Antigravity models</string>
     <string name="vm_stack_tools_ready">%1$s tools are ready</string>
     <string name="vm_stop_before_removing_tools">Stop running tasks and terminal commands before removing tools</string>
+    <string name="vm_stop_before_importing_android_stack">Stop running tasks, terminal commands, and builds before importing the Android Stack</string>
+    <string name="vm_import_android_stack_done">Android Stack imported successfully. It is ready to build with, no download needed.</string>
+    <string name="vm_import_android_stack_failed">Android Stack import failed: %1$s</string>
+    <string name="vm_import_android_stack_open_failed">Could not open the picked file. Pick android-stack-backup.tar.gz again.</string>
     <string name="vm_removing_named">Removing %1$s…</string>
     <string name="vm_removed_named">%1$s removed</string>
     <string name="vm_remove_failed_named">Could not remove %1$s</string>
