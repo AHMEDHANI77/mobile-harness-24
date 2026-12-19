@@ -144,6 +144,44 @@ class CodeBridgeTransactionTest {
     }
 
     @Test
+    fun approvedReplaceOfMultipleExistingWebFilesAppliesAndUndoRestores() {
+        withTempProject { root, store ->
+            File(root, "index.html").writeText("old html\n")
+            File(root, "style.css").writeText("old css\n")
+            File(root, "script.js").writeText("old js\n")
+            val engine = CodeBridgeTransactionEngine(root, store, "project-1")
+            val tx = transaction(
+                op(CodeBridgeOperationType.CREATE, "index.html", content = "new html\n"),
+                op(CodeBridgeOperationType.CREATE, "style.css", content = "new css\n"),
+                op(CodeBridgeOperationType.CREATE, "script.js", content = "new js\n"),
+            )
+            val plan = engine.plan(tx)
+            assertTrue(plan.errors.toString(), plan.canApply)
+            assertTrue(plan.requiresReplaceApproval)
+            try {
+                engine.apply(tx, sensitiveApproved = false, destructiveApproved = false)
+                fail("replace without approval should fail")
+            } catch (expected: CodeBridgeTransactionException) {
+                assertTrue(expected.message.orEmpty().contains("explicit approval"))
+            }
+            assertEquals("old css\n", File(root, "style.css").readText())
+            engine.apply(
+                tx,
+                sensitiveApproved = false,
+                destructiveApproved = false,
+                replaceApproved = true,
+            )
+            assertEquals("new html\n", File(root, "index.html").readText())
+            assertEquals("new css\n", File(root, "style.css").readText())
+            assertEquals("new js\n", File(root, "script.js").readText())
+            engine.undoLatest()
+            assertEquals("old html\n", File(root, "index.html").readText())
+            assertEquals("old css\n", File(root, "style.css").readText())
+            assertEquals("old js\n", File(root, "script.js").readText())
+        }
+    }
+
+    @Test
     fun duplicateAndStaleBaseAreBlocked() {
         withTempProject { root, store ->
             File(root, "a.txt").writeText("one\n")

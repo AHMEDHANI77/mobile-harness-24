@@ -95,8 +95,8 @@ android {
         targetSdk = if (playBuild) 36 else 28
         // Keep literal defaults so F-Droid's static manifest parser can detect
         // the tagged release. Gradle properties may still override Play builds.
-        versionCode = 1220
-        versionName = "1.0.11-ubuntu24.19-web-preview"
+        versionCode = 1221
+        versionName = "1.0.11-ubuntu24.20-apply-fix"
         providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()?.let { versionCode = it }
         providers.gradleProperty("appVersionName").orNull?.let { versionName = it }
 

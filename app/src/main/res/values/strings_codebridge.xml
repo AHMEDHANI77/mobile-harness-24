@@ -26,6 +26,7 @@
     <string name="codebridge_apply">Apply transaction</string>
     <string name="codebridge_applying">Applying…</string>
     <string name="codebridge_applied">CodeBridge changes applied. Review them in Files/Git before committing.</string>
+    <string name="codebridge_apply_failed">Could not apply the transaction: %1$s</string>
     <string name="codebridge_history">History</string>
     <string name="codebridge_history_empty">No CodeBridge transactions yet.</string>
     <string name="codebridge_undo_latest">Undo latest applied transaction</string>

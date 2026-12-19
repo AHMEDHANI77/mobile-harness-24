@@ -2,6 +2,7 @@ package com.jarves.mh.codebridge.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -116,6 +117,8 @@ fun CodeBridgeScreen(
     var sensitiveApproved by remember(projectId) { mutableStateOf(false) }
     var destructiveApproved by remember(projectId) { mutableStateOf(false) }
     var replaceApproved by remember(projectId) { mutableStateOf(false) }
+    var applyFeedback by remember(projectId) { mutableStateOf<String?>(null) }
+    var applyFeedbackIsError by remember(projectId) { mutableStateOf(false) }
     var previewInfo by remember(projectId) { mutableStateOf<WebPreviewInfo?>(WebPreviewManager.current(projectId)) }
     var previewRefresh by remember(projectId) { mutableStateOf(0) }
     var reapplyApproved by remember(projectId) { mutableStateOf(false) }
@@ -134,7 +137,15 @@ fun CodeBridgeScreen(
         reapply: Boolean,
         automatic: Boolean = false,
     ) {
-        if (working || workspaceBusy) return
+        if (working || workspaceBusy) {
+            applyFeedback = context.getString(R.string.codebridge_busy)
+            applyFeedbackIsError = true
+            return
+        }
+        errors = emptyList()
+        status = null
+        applyFeedback = null
+        applyFeedbackIsError = false
         working = true
         onBusyChanged(true)
         scope.launch {
@@ -152,16 +163,25 @@ fun CodeBridgeScreen(
             working = false
             onBusyChanged(false)
             result.onSuccess {
-                status = context.getString(
+                val message = context.getString(
                     if (automatic) R.string.codebridge_auto_applied else R.string.codebridge_applied,
                 )
+                status = message
+                applyFeedback = message
+                applyFeedbackIsError = false
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 plan = null
                 input = ""
                 previewRefresh++
                 refreshHistory()
                 onApplied()
             }.onFailure {
-                errors = listOf(it.message ?: "CodeBridge apply failed.")
+                val detail = it.message ?: "CodeBridge apply failed."
+                val message = context.getString(R.string.codebridge_apply_failed, detail)
+                errors = listOf(detail)
+                applyFeedback = message
+                applyFeedbackIsError = true
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -174,6 +194,8 @@ fun CodeBridgeScreen(
         destructiveApproved = false
         replaceApproved = false
         reapplyApproved = false
+        applyFeedback = null
+        applyFeedbackIsError = false
         val limits = CodeBridgeProtocol.Limits(
             maxInputBytes = settings.maxTransactionKiB * 1024 + 512 * 1024,
             maxOperations = settings.maxOperations,
@@ -504,28 +526,28 @@ fun CodeBridgeScreen(
                             ApprovalRow(
                                 checked = sensitiveApproved,
                                 text = stringResource(R.string.codebridge_approve_sensitive),
-                                onCheckedChange = { sensitiveApproved = it },
+                                onCheckedChange = { sensitiveApproved = it; applyFeedback = null; errors = emptyList() },
                             )
                         }
                         if (currentPlan.requiresDestructiveApproval) {
                             ApprovalRow(
                                 checked = destructiveApproved,
                                 text = stringResource(R.string.codebridge_approve_destructive),
-                                onCheckedChange = { destructiveApproved = it },
+                                onCheckedChange = { destructiveApproved = it; applyFeedback = null; errors = emptyList() },
                             )
                         }
                         if (currentPlan.requiresReplaceApproval) {
                             ApprovalRow(
                                 checked = replaceApproved,
                                 text = stringResource(R.string.codebridge_approve_replace),
-                                onCheckedChange = { replaceApproved = it },
+                                onCheckedChange = { replaceApproved = it; applyFeedback = null; errors = emptyList() },
                             )
                         }
                         if (currentPlan.duplicateState != null) {
                             ApprovalRow(
                                 checked = reapplyApproved,
                                 text = stringResource(R.string.codebridge_approve_reapply),
-                                onCheckedChange = { reapplyApproved = it },
+                                onCheckedChange = { reapplyApproved = it; applyFeedback = null; errors = emptyList() },
                             )
                         }
                         val approvalsReady =
@@ -541,6 +563,7 @@ fun CodeBridgeScreen(
                                     currentPlan = currentPlan,
                                     sensitive = sensitiveApproved,
                                     destructive = destructiveApproved,
+                                    replace = replaceApproved,
                                     reapply = reapplyApproved,
                                 )
                             },
@@ -548,6 +571,17 @@ fun CodeBridgeScreen(
                             Text(
                                 if (working) stringResource(R.string.codebridge_applying)
                                 else stringResource(R.string.codebridge_apply),
+                            )
+                        }
+                        applyFeedback?.let { feedback ->
+                            Text(
+                                feedback,
+                                color = if (applyFeedbackIsError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }

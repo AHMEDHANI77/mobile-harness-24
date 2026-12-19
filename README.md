@@ -13,7 +13,7 @@ A personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness
 [![Ubuntu 24.04](https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#what-changed-in-this-fork)
 [![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-**Current source version:** `1.0.11-ubuntu24.19-web-preview` · **versionCode 1220**
+**Current source version:** `1.0.11-ubuntu24.20-apply-fix` · **versionCode 1221**
 
 </div>
 
@@ -67,7 +67,7 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 - No JavaScript interface exposes files, Git, shell, or terminal access to websites.
 - Login, MFA, CAPTCHA, and provider anti-bot checks are never bypassed.
 
-Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly while the Compose-hosted browser stayed blank, so versionCode 1220 moves the DeepSeek CodeBridge browser itself into a plain Android Activity with near-default WebView settings and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
+Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly while the Compose-hosted browser stayed blank, so versionCode 1219 moved the DeepSeek CodeBridge browser itself into a plain Android Activity with near-default WebView settings and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
 
 ## Delta Update
 
@@ -141,7 +141,7 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 
 دي نسخة معدّلة شخصية من مشروع [Mobile Harness](https://github.com/techjarves/Mobile-Harness) الأصلي، معمولة عشان تطوير تطبيقات أندرويد والشغل مع وكلاء ذكاء اصطناعي من الموبايل نفسه، خصوصًا باستخدام خطة Antigravity المجانية. اتجربت على Redmi Note 14 4G بذاكرة 8 جيجا، ومنها بناء تطبيق Kotlin/Jetpack Compose على الموبايل.
 
-**إصدار السورس الحالي:** `1.0.11-ubuntu24.19-web-preview` · **versionCode 1220**
+**إصدار السورس الحالي:** `1.0.11-ubuntu24.20-apply-fix` · **versionCode 1221**
 
 > [!IMPORTANT]
 > لسه مفيش APK منشور في GitHub Releases للنسخة المعدّلة دي. ابنِها من السورس أو استخدم APK/Delta يبعته صاحب النسخة مباشرة. نسخ المشروع الأصلي بتستخدم Package وتوقيع مختلفين وUbuntu 20.04، فهي مش تحديثات لـMobile Harness 24.

@@ -26,6 +26,7 @@
     <string name="codebridge_apply">تطبيق العملية</string>
     <string name="codebridge_applying">جارٍ التطبيق…</string>
     <string name="codebridge_applied">تم تطبيق تغييرات CodeBridge. راجعها في الملفات/Git قبل أي Commit.</string>
+    <string name="codebridge_apply_failed">مقدرناش نطبق العملية: %1$s</string>
     <string name="codebridge_history">السجل</string>
     <string name="codebridge_history_empty">لسه مفيش عمليات CodeBridge.</string>
     <string name="codebridge_undo_latest">التراجع عن آخر عملية مطبقة</string>
