@@ -13,7 +13,7 @@ A personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness
 [![Ubuntu 24.04](https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#what-changed-in-this-fork)
 [![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-**Current source version:** `1.0.11-ubuntu24.17-deepseek-plain-parity` · **versionCode 1218**
+**Current source version:** `1.0.11-ubuntu24.18-deepseek-plain-activity` · **versionCode 1219**
 
 </div>
 
@@ -57,7 +57,7 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 ### Embedded AI browser
 
 - DeepSeek-only embedded browser, with persistent cookies/DOM storage and clear-data controls. Other AI websites are not supported in the embedded browser; use paste/share import for them.
-- Conservative DeepSeek adapter with explicit WebView lifecycle resume and a fresh WebView instance when entering DeepSeek.
+- DeepSeek browser runs in a plain Android Activity (no Compose WebView host), using near-default WebView settings that rendered sign-in correctly in the 1217 test.
 - Project-context generation with secret/build/cache exclusions and a delivery ledger to avoid resending identical context.
 - Manual context insertion, manual insert-and-send after rechecking the send button, and auto-send only at high confidence with a visible enabled send button and reliable conversation ID.
 - Response capture only after completion, nonce validation, and stabilization.
@@ -65,7 +65,7 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 - No JavaScript interface exposes files, Git, shell, or terminal access to websites.
 - Login, MFA, CAPTCHA, and provider anti-bot checks are never bypassed.
 
-Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly, so versionCode 1218 aligns the embedded CodeBridge DeepSeek browser with that near-default WebView configuration and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
+Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly while the Compose-hosted browser stayed blank, so versionCode 1219 moves the DeepSeek CodeBridge browser itself into a plain Android Activity with near-default WebView settings and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
 
 ## Delta Update
 
@@ -139,7 +139,7 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 
 دي نسخة معدّلة شخصية من مشروع [Mobile Harness](https://github.com/techjarves/Mobile-Harness) الأصلي، معمولة عشان تطوير تطبيقات أندرويد والشغل مع وكلاء ذكاء اصطناعي من الموبايل نفسه، خصوصًا باستخدام خطة Antigravity المجانية. اتجربت على Redmi Note 14 4G بذاكرة 8 جيجا، ومنها بناء تطبيق Kotlin/Jetpack Compose على الموبايل.
 
-**إصدار السورس الحالي:** `1.0.11-ubuntu24.17-deepseek-plain-parity` · **versionCode 1218**
+**إصدار السورس الحالي:** `1.0.11-ubuntu24.18-deepseek-plain-activity` · **versionCode 1219**
 
 > [!IMPORTANT]
 > لسه مفيش APK منشور في GitHub Releases للنسخة المعدّلة دي. ابنِها من السورس أو استخدم APK/Delta يبعته صاحب النسخة مباشرة. نسخ المشروع الأصلي بتستخدم Package وتوقيع مختلفين وUbuntu 20.04، فهي مش تحديثات لـMobile Harness 24.
@@ -168,7 +168,7 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 
 المتصفح المدمج بقى لـDeepSeek فقط وبيحفظ جلسته، مع تشخيص لصحة الصفحة والمحول وجاهزية الأتمتة وتصدير تقارير منقحة. باقي مواقع الذكاء الاصطناعي مش مدعومة في المتصفح المدمج، لكن الاستيراد باللصق أو المشاركة لسه شغال لها. تسجيل الدخول وCAPTCHA وفحوص الحماية ما بيتمش تجاوزها.
 
-اختبار Activity البسيطة في 1217 رسم صفحة دخول DeepSeek صح، فنسخة 1218 بتطابق متصفح CodeBridge المدمج مع إعدادات WebView شبه الافتراضية دي، وبتمنع السكربتات التلقائية على صفحات البداية والدخول. ده ما بيحذفش وكلاء Antigravity أو Claude Code أو DeepSeek Harness الأساسيين.
+اختبار Activity البسيطة في 1217 رسم صفحة دخول DeepSeek صح بينما متصفح Compose فضل أبيض، فنسخة 1219 نقلت متصفح DeepSeek نفسه إلى Activity عادية من غير Compose وبإعدادات WebView شبه افتراضية، وبتمنع السكربتات التلقائية على صفحات البداية والدخول. ده ما بيحذفش وكلاء Antigravity أو Claude Code أو DeepSeek Harness الأساسيين.
 
 ## Delta Update
 

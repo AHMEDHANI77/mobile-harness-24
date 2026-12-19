@@ -104,4 +104,7 @@
     <string name="codebridge_diagnostic_limitations">حدود معروفة</string>
     <string name="codebridge_deepseek_plain_test_title">اختبار DeepSeek WebView (Activity بسيطة)</string>
     <string name="codebridge_deepseek_plain_test_open">افتح اختبار DeepSeek البسيط</string>
+    <string name="codebridge_deepseek_browser_title">متصفح DeepSeek</string>
+    <string name="codebridge_deepseek_browser_open">افتح متصفح DeepSeek</string>
+    <string name="codebridge_deepseek_browser_help">DeepSeek بيفتح في شاشة أندرويد عادية من غير Compose، وهي البيئة اللي رسمت صفحة الدخول صح. سجّل دخول وافتح محادثة، وبعدين استخدم السياق / إرسال؛ ردود CB1 السليمة هترجع هنا لمعاينة الفرق.</string>
 </resources>

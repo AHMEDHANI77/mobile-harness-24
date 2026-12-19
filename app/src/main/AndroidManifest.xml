@@ -40,6 +40,12 @@
         </activity>
 
         <activity
+            android:name=".codebridge.browser.DeepSeekBrowserActivity"
+            android:exported="false"
+            android:label="@string/codebridge_deepseek_browser_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".codebridge.browser.DeepSeekPlainWebViewTestActivity"
             android:exported="false"
             android:label="@string/codebridge_deepseek_plain_test_title"

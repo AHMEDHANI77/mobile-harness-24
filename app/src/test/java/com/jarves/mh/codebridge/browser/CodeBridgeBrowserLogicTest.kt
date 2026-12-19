@@ -522,4 +522,24 @@ class CodeBridgeBrowserLogicTest {
         )
     }
 
+
+    @Test
+    fun deepSeekBrowserUsesPlainActivityNotComposeHost() {
+        assertFalse(DeepSeekBrowserActivityPolicy.COMPOSE_WEBVIEW_HOST)
+        assertFalse(DeepSeekBrowserActivityPolicy.JAVASCRIPT_INTERFACE)
+        assertFalse(DeepSeekBrowserActivityPolicy.CUSTOM_USER_AGENT)
+        assertFalse(DeepSeekBrowserActivityPolicy.CUSTOM_VIEWPORT)
+        assertFalse(DeepSeekBrowserActivityPolicy.CUSTOM_LAYER)
+        assertFalse(DeepSeekBrowserActivityPolicy.CUSTOM_MULTIPLE_WINDOWS)
+        assertFalse(
+            CodeBridgeBrowserCompatibility.automaticScriptsAllowed(
+                "https://chat.deepseek.com/sign_in",
+            ),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.automaticScriptsAllowed(
+                "https://chat.deepseek.com/a/chat/s/abc123",
+            ),
+        )
+    }
 }

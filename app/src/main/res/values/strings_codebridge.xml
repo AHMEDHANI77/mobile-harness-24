@@ -104,4 +104,7 @@
     <string name="codebridge_diagnostic_limitations">Known limitations</string>
     <string name="codebridge_deepseek_plain_test_title">DeepSeek WebView test (plain Activity)</string>
     <string name="codebridge_deepseek_plain_test_open">Open plain DeepSeek test</string>
+    <string name="codebridge_deepseek_browser_title">DeepSeek browser</string>
+    <string name="codebridge_deepseek_browser_open">Open DeepSeek browser</string>
+    <string name="codebridge_deepseek_browser_help">DeepSeek opens in a plain Android screen (no Compose), the environment that rendered sign-in correctly. Sign in, open a conversation, then use Context / Send; validated CB1 replies return here for diff preview.</string>
 </resources>
