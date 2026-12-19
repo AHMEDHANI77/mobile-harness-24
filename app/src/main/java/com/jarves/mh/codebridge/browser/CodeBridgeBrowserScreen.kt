@@ -1309,6 +1309,13 @@ fun CodeBridgeBrowserScreen(
                                 Text(stringResource(R.string.codebridge_diagnostic_open))
                             }
                             OutlinedButton(onClick = {
+                                context.startActivity(
+                                    Intent(context, DeepSeekPlainWebViewTestActivity::class.java),
+                                )
+                            }) {
+                                Text(stringResource(R.string.codebridge_deepseek_plain_test_open))
+                            }
+                            OutlinedButton(onClick = {
                                 scope.launch { clearCurrentSiteDataAndReload() }
                             }) { Text(stringResource(R.string.codebridge_browser_clear_site)) }
                         }

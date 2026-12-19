@@ -102,4 +102,6 @@
     <string name="codebridge_diagnostic_auth">تسجيل الدخول</string>
     <string name="codebridge_diagnostic_adapter">المحوّل</string>
     <string name="codebridge_diagnostic_limitations">حدود معروفة</string>
+    <string name="codebridge_deepseek_plain_test_title">اختبار DeepSeek WebView (Activity بسيطة)</string>
+    <string name="codebridge_deepseek_plain_test_open">افتح اختبار DeepSeek البسيط</string>
 </resources>

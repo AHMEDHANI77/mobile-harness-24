@@ -102,4 +102,6 @@
     <string name="codebridge_diagnostic_auth">Authentication</string>
     <string name="codebridge_diagnostic_adapter">Adapter</string>
     <string name="codebridge_diagnostic_limitations">Known limitations</string>
+    <string name="codebridge_deepseek_plain_test_title">DeepSeek WebView test (plain Activity)</string>
+    <string name="codebridge_deepseek_plain_test_open">Open plain DeepSeek test</string>
 </resources>

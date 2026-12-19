@@ -87,3 +87,10 @@ and reports are never uploaded automatically.
   callbacks are used where available.
 - Authentication completion is inferred only from observable popup/main-page
   state, never from tokens or cookies.
+
+
+## Plain DeepSeek WebView test Activity (1217)
+
+VersionCode 1217 adds `DeepSeekPlainWebViewTestActivity`, reachable from CodeBridge browser Details. It is a plain Android Activity (no Compose) with one MATCH_PARENT WebView, only JavaScript and DOM storage enabled, default User-Agent/viewport/layer/multiple-window behavior, basic WebViewClient/WebChromeClient, no CodeBridge scripts/diagnostics/overlays, and no JavaScript interface. It loads `https://chat.deepseek.com/sign_in`.
+
+Interpretation: if this plain Activity renders and accepts touch, the fault is in the Compose host or CodeBridge browser settings. If it is also blank/untouchable, the fault is DeepSeek anti-embedding, the device WebView, or their interaction; use an external browser/Custom Tab plus Paste/Share import.

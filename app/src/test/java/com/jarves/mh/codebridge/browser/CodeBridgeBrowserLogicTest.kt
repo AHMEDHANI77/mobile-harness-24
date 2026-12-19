@@ -9,6 +9,18 @@ import org.junit.Test
 
 class CodeBridgeBrowserLogicTest {
     @Test
+    fun plainDeepSeekTestUsesNearDefaultWebViewPolicy() {
+        assertEquals("https://chat.deepseek.com/sign_in", DeepSeekPlainWebViewTestPolicy.URL)
+        assertTrue(DeepSeekPlainWebViewTestPolicy.JAVA_SCRIPT_ENABLED)
+        assertTrue(DeepSeekPlainWebViewTestPolicy.DOM_STORAGE_ENABLED)
+        assertFalse(DeepSeekPlainWebViewTestPolicy.CUSTOM_USER_AGENT)
+        assertFalse(DeepSeekPlainWebViewTestPolicy.CUSTOM_VIEWPORT)
+        assertFalse(DeepSeekPlainWebViewTestPolicy.CUSTOM_LAYER)
+        assertFalse(DeepSeekPlainWebViewTestPolicy.CUSTOM_MULTIPLE_WINDOWS)
+        assertFalse(DeepSeekPlainWebViewTestPolicy.JAVASCRIPT_INTERFACE)
+    }
+
+    @Test
     fun deepSeekConversationCanReachHighConfidence() {
         val url = "https://chat.deepseek.com/a/chat/s/abc123456"
         val adapter = CodeBridgeAdapterRegistry.forUrl(url)
