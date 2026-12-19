@@ -3,51 +3,36 @@ package com.jarves.mh.codebridge.browser
 /**
  * Pure compatibility helpers for the CodeBridge browser.
  *
- * Some AI sites, notably DeepSeek's sign-in page, render a blank page when
- * Android WebView advertises itself with the `; wv` and `Version/x` tokens.
- * Removing only those WebView markers keeps the real device, Android and
- * Chromium versions intact while presenting the same UA shape as Chrome.
+ * Ahmed's 1217 plain-Activity test proved DeepSeek sign-in renders with a
+ * near-default WebView: default User-Agent (including `; wv`), default
+ * viewport/zoom/layer/multiple-window behavior, only JavaScript and DOM
+ * storage enabled, and no CodeBridge scripts. The embedded DeepSeek browser
+ * therefore uses plain parity instead of trying to imitate Chrome.
  */
 internal object CodeBridgeBrowserCompatibility {
     /** Minimum visible browser height; status/error cards overlay instead of collapsing it. */
     const val MIN_BROWSER_HEIGHT_DP = 320
 
-    /**
-     * Diagnostic evidence from Ahmed's phone: with wide viewport disabled,
-     * JavaScript reported innerWidth=1080 CSS px on a 384dp-wide WebView, so
-     * providers rendered a desktop/tablet layout scaled to about 35.5%.
-     * Wide viewport lets each site's width=device-width meta tag apply;
-     * overview mode stays off so the page is not additionally zoomed out,
-     * and initial scale 0 lets the page viewport choose its scale.
-     */
-    const val USE_WIDE_VIEW_PORT = true
+    /** Android WebView defaults, matching the working plain Activity. */
+    const val USE_WIDE_VIEW_PORT = false
     const val LOAD_WITH_OVERVIEW_MODE = false
     const val INITIAL_SCALE_PERCENT = 0
 
     enum class ScreenshotCaptureMethod { PIXEL_COPY, WEBVIEW_DRAW_FALLBACK }
 
-    /**
-     * Ahmed's 1215 software-layer experiment did not fix DeepSeek: the
-     * sign-in page stayed white and taps did not focus an input. Expert
-     * review of the diagnostics found visibilityState=hidden for long
-     * periods despite a visible/attached WebView, becoming visible only
-     * after reload. 1216 therefore reverts to the hardware layer for every
-     * provider and focuses on explicit lifecycle resume plus a fresh
-     * WebView instance when entering DeepSeek.
-     */
-    enum class RenderingLayer { SOFTWARE, HARDWARE }
+    enum class RenderingLayer { NONE, SOFTWARE, HARDWARE }
 
     fun isDeepSeekUrl(url: String?): Boolean =
         parseUrl(url)?.host == "chat.deepseek.com"
 
-    fun renderingLayerForUrl(url: String?): RenderingLayer = RenderingLayer.HARDWARE
+    fun renderingLayerForUrl(url: String?): RenderingLayer = RenderingLayer.NONE
 
     fun deepSeekSoftwareLayerExperimentActive(url: String?, layerType: String): Boolean = false
 
-    fun rendererPriorityPolicyForUrl(url: String?): String = "IMPORTANT"
+    fun rendererPriorityPolicyForUrl(url: String?): String = "BOUND_DEFAULT"
 
-    /** DeepSeek sign-in does not need popups; other providers keep OAuth popups. */
-    fun supportMultipleWindowsForUrl(url: String?): Boolean = !isDeepSeekUrl(url)
+    /** Plain Activity default: multiple windows are not enabled. */
+    fun supportMultipleWindowsForUrl(url: String?): Boolean = false
 
     fun javaScriptCanOpenWindowsAutomaticallyForUrl(url: String?): Boolean =
         supportMultipleWindowsForUrl(url)
@@ -178,12 +163,28 @@ internal object CodeBridgeBrowserCompatibility {
     fun recoveredInitialUrl(url: String): String =
         if (isDeepSeekUrl(url)) url else "https://chat.deepseek.com/"
 
-    fun browserUserAgent(defaultUserAgent: String): String =
-        defaultUserAgent
-            .replace("; wv", "")
-            .replace(Regex("""\bVersion/[\d.]+\s+"""), "")
-            .replace(Regex("""\s{2,}"""), " ")
-            .trim()
+    /** Plain parity: keep Android WebView's default UA exactly as supplied. */
+    fun browserUserAgent(defaultUserAgent: String): String = defaultUserAgent
+
+    fun isDeepSeekConversationUrl(url: String?): Boolean {
+        if (!isDeepSeekUrl(url)) return false
+        val path = parseUrl(url)?.path.orEmpty()
+        return listOf("/a/chat/s/", "/chat/").any { hint ->
+            path.contains(hint) && path.substringAfter(hint).trim('/').isNotBlank()
+        }
+    }
+
+    /**
+     * No automatic probe/health/diagnostic/capture JavaScript runs on
+     * DeepSeek home, sign-in, or auth pages. It resumes only when the URL
+     * itself proves a conversation is open. Manual diagnostics and manual
+     * context insertion remain explicit user actions.
+     */
+    fun automaticScriptsAllowed(url: String?): Boolean =
+        isDeepSeekConversationUrl(url)
+
+    fun automaticScriptsSuppressed(url: String?): Boolean =
+        isDeepSeekUrl(url) && !automaticScriptsAllowed(url)
 
     data class PageProbeMetrics(
         val readyState: String,

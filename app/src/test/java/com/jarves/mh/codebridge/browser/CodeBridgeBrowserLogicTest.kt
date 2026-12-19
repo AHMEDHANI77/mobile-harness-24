@@ -131,8 +131,8 @@ class CodeBridgeBrowserLogicTest {
     }
 
     @Test
-    fun mobileViewportPolicyUsesCssPixelsNotPhysicalPixels() {
-        assertTrue(CodeBridgeBrowserCompatibility.USE_WIDE_VIEW_PORT)
+    fun mobileViewportPolicyMatchesPlainWebViewDefaults() {
+        assertFalse(CodeBridgeBrowserCompatibility.USE_WIDE_VIEW_PORT)
         assertFalse(CodeBridgeBrowserCompatibility.LOAD_WITH_OVERVIEW_MODE)
         assertEquals(0, CodeBridgeBrowserCompatibility.INITIAL_SCALE_PERCENT)
         assertEquals(384, CodeBridgeBrowserCompatibility.expectedCssViewportWidth(1080, 2.8125f))
@@ -141,14 +141,14 @@ class CodeBridgeBrowserLogicTest {
     }
 
     @Test
-    fun deepSeekUsesHardwareLayerLifecycleAndFreshInstancePolicy() {
+    fun deepSeekUsesPlainParityLifecycleAndFreshInstancePolicy() {
         val deepSeek = "https://chat.deepseek.com/sign_in"
         assertEquals(
-            CodeBridgeBrowserCompatibility.RenderingLayer.HARDWARE,
+            CodeBridgeBrowserCompatibility.RenderingLayer.NONE,
             CodeBridgeBrowserCompatibility.renderingLayerForUrl(deepSeek),
         )
         assertEquals(
-            "IMPORTANT",
+            "BOUND_DEFAULT",
             CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(deepSeek),
         )
         assertFalse(
@@ -161,9 +161,21 @@ class CodeBridgeBrowserLogicTest {
         assertFalse(
             CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(deepSeek),
         )
-        assertTrue(
+        assertFalse(
             CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(
                 "https://accounts.google.com/signin",
+            ),
+        )
+        assertFalse(CodeBridgeBrowserCompatibility.automaticScriptsAllowed(deepSeek))
+        assertTrue(CodeBridgeBrowserCompatibility.automaticScriptsSuppressed(deepSeek))
+        assertFalse(
+            CodeBridgeBrowserCompatibility.automaticScriptsAllowed(
+                "https://chat.deepseek.com/",
+            ),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.automaticScriptsAllowed(
+                "https://chat.deepseek.com/a/chat/s/abc123",
             ),
         )
         assertEquals(
@@ -287,20 +299,15 @@ class CodeBridgeBrowserLogicTest {
     }
 
     @Test
-    fun deepSeekCompatibilityUserAgentRemovesOnlyWebViewMarkers() {
+    fun deepSeekCompatibilityUserAgentKeepsDefaultWebViewMarkers() {
         val defaultUa =
             "Mozilla/5.0 (Linux; Android 14; 24117RN76G Build/UP1A; wv) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 " +
                 "Chrome/138.0.7204.179 Mobile Safari/537.36"
         val ua = CodeBridgeBrowserCompatibility.browserUserAgent(defaultUa)
-        assertEquals(
-            "Mozilla/5.0 (Linux; Android 14; 24117RN76G Build/UP1A) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/138.0.7204.179 Mobile Safari/537.36",
-            ua,
-        )
-        assertFalse(ua.contains("; wv"))
-        assertFalse(ua.contains("Version/"))
+        assertEquals(defaultUa, ua)
+        assertTrue(ua.contains("; wv"))
+        assertTrue(ua.contains("Version/"))
     }
 
     @Test

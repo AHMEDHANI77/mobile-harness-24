@@ -94,3 +94,16 @@ and reports are never uploaded automatically.
 VersionCode 1217 adds `DeepSeekPlainWebViewTestActivity`, reachable from CodeBridge browser Details. It is a plain Android Activity (no Compose) with one MATCH_PARENT WebView, only JavaScript and DOM storage enabled, default User-Agent/viewport/layer/multiple-window behavior, basic WebViewClient/WebChromeClient, no CodeBridge scripts/diagnostics/overlays, and no JavaScript interface. It loads `https://chat.deepseek.com/sign_in`.
 
 Interpretation: if this plain Activity renders and accepts touch, the fault is in the Compose host or CodeBridge browser settings. If it is also blank/untouchable, the fault is DeepSeek anti-embedding, the device WebView, or their interaction; use an external browser/Custom Tab plus Paste/Share import.
+
+
+## DeepSeek plain parity (1218)
+
+The plain Activity rendered DeepSeek sign-in correctly on Ahmed's phone.
+VersionCode 1218 therefore aligns the embedded CodeBridge DeepSeek WebView
+with it: default User-Agent including `; wv`, default viewport/zoom/text
+zoom/dark-mode/layer/renderer/multiple-window behavior, and only JavaScript
+plus DOM storage explicitly enabled. Automatic probe, health, diagnostic,
+and capture `evaluateJavascript` calls are suppressed on DeepSeek home,
+sign-in, and auth URLs; they resume only for conversation URLs. Manual
+diagnostics and manual context insertion remain explicit user actions. The
+plain test Activity remains available for comparison.

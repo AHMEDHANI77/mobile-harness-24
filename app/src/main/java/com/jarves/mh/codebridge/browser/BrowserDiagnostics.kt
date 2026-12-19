@@ -39,6 +39,9 @@ data class DiagnosticNativeWebView(
     val webViewGeneration: Int = 0,
     val providerTransitionCount: Int = 0,
     val freshDeepSeekInstance: Boolean = false,
+    val plainParityActive: Boolean = false,
+    val automaticScriptsSuppressed: Boolean = false,
+    val userAgentHasWebViewMarker: Boolean = false,
     val url: String = "",
     val title: String = "",
     val userAgent: String = "",
@@ -262,7 +265,10 @@ data class BrowserDiagnosticSnapshot(
                 "${nativeWebView.lifecycleResumed} · generation=" +
                 "${nativeWebView.webViewGeneration} · transitions=" +
                 "${nativeWebView.providerTransitionCount} · freshDeepSeek=" +
-                nativeWebView.freshDeepSeekInstance,
+                nativeWebView.freshDeepSeekInstance +
+                " · plainParity=${nativeWebView.plainParityActive}" +
+                " · autoScriptsSuppressed=${nativeWebView.automaticScriptsSuppressed}" +
+                " · uaWebViewMarker=${nativeWebView.userAgentHasWebViewMarker}",
         )
         appendLine(
             "Focus: documentHasFocus=${viewport?.documentHasFocus ?: false} · " +
@@ -321,6 +327,9 @@ data class BrowserDiagnosticSnapshot(
             .put("webViewGeneration", nativeWebView.webViewGeneration)
             .put("providerTransitionCount", nativeWebView.providerTransitionCount)
             .put("freshDeepSeekInstance", nativeWebView.freshDeepSeekInstance)
+            .put("plainParityActive", nativeWebView.plainParityActive)
+            .put("automaticScriptsSuppressed", nativeWebView.automaticScriptsSuppressed)
+            .put("userAgentHasWebViewMarker", nativeWebView.userAgentHasWebViewMarker)
             .put("userAgent", nativeWebView.userAgent)
             .put("loadingProgress", nativeWebView.loadingProgress)
             .put("loading", nativeWebView.loading)

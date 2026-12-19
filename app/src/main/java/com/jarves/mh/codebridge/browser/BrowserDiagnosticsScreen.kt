@@ -124,7 +124,11 @@ fun BrowserDiagnosticsDashboard(
                             "lifecycleResumed=${snapshot.nativeWebView.lifecycleResumed} · " +
                             "generation=${snapshot.nativeWebView.webViewGeneration} · " +
                             "transitions=${snapshot.nativeWebView.providerTransitionCount} · " +
-                            "freshDeepSeek=${snapshot.nativeWebView.freshDeepSeekInstance}",
+                            "freshDeepSeek=${snapshot.nativeWebView.freshDeepSeekInstance} · " +
+                            "plainParity=${snapshot.nativeWebView.plainParityActive} · " +
+                            "autoScriptsSuppressed=" +
+                            "${snapshot.nativeWebView.automaticScriptsSuppressed} · " +
+                            "uaWv=${snapshot.nativeWebView.userAgentHasWebViewMarker}",
                     )
                     DiagnosticLine(
                         "Focus",

@@ -366,7 +366,7 @@ fun CodeBridgeBrowserScreen(
             renderingExperiment = if (
                 CodeBridgeBrowserCompatibility.isDeepSeekUrl(view.url ?: currentUrl)
             ) {
-                "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW"
+                "DEEPSEEK_PLAIN_PARITY"
             } else {
                 "NONE"
             },
@@ -392,6 +392,14 @@ fun CodeBridgeBrowserScreen(
             providerTransitionCount = providerTransitionCount,
             freshDeepSeekInstance = webViewInstanceIsDeepSeek &&
                 CodeBridgeBrowserCompatibility.isDeepSeekUrl(view.url ?: currentUrl),
+            plainParityActive =
+                CodeBridgeBrowserCompatibility.isDeepSeekUrl(view.url ?: currentUrl),
+            automaticScriptsSuppressed =
+                CodeBridgeBrowserCompatibility.automaticScriptsSuppressed(
+                    view.url ?: currentUrl,
+                ),
+            userAgentHasWebViewMarker =
+                view.settings.userAgentString.orEmpty().contains("; wv"),
             url = BrowserDiagnostics.sanitizeUrl(view.url ?: currentUrl),
             title = BrowserDiagnostics.sanitizeText(view.title ?: pageTitle, 140),
             userAgent = BrowserDiagnostics.sanitizeUserAgent(view.settings.userAgentString),
@@ -777,7 +785,9 @@ fun CodeBridgeBrowserScreen(
         if (pageFinishedAt <= 0L || webView == null) return@LaunchedEffect
         delay(2_500L)
         val key = "${BrowserDiagnostics.sanitizeUrl(currentUrl)}|$pageFinishedAt"
-        if (lastDiagnosticKey != key) {
+        if (CodeBridgeBrowserCompatibility.automaticScriptsAllowed(currentUrl) &&
+            lastDiagnosticKey != key
+        ) {
             runDiagnostics(
                 if (popupWebView != null) "POPUP_OPEN_SETTLED" else "PAGE_LOAD_SETTLED",
             )
@@ -789,6 +799,19 @@ fun CodeBridgeBrowserScreen(
         val captureEngine = CodeBridgeCaptureEngine(nonce)
         while (true) {
             delay(1_500)
+            if (!CodeBridgeBrowserCompatibility.automaticScriptsAllowed(
+                    view.url ?: currentUrl,
+                )
+            ) {
+                // Plain parity on DeepSeek home/sign-in/auth: no automatic
+                // evaluateJavascript at all. Only mirror the native URL so
+                // scripts can resume once a conversation URL appears.
+                if (view.url != null && view.url != currentUrl) {
+                    currentUrl = view.url.orEmpty()
+                    address = currentUrl
+                }
+                continue
+            }
             val probe = evaluate(CodeBridgeBrowserScripts.PAGE_PROBE)
             if (probe != null) {
                 val metrics = CodeBridgeBrowserCompatibility.PageProbeMetrics(
@@ -1185,7 +1208,11 @@ fun CodeBridgeBrowserScreen(
                             webView?.reload()
                             scope.launch {
                                 delay(2_500L)
-                                runDiagnostics("POPUP_CLOSED_SETTLED")
+                                if (CodeBridgeBrowserCompatibility
+                                        .automaticScriptsAllowed(currentUrl)
+                                ) {
+                                    runDiagnostics("POPUP_CLOSED_SETTLED")
+                                }
                             }
                         },
                             onFileChooser = { callback, params ->
@@ -1497,7 +1524,6 @@ private fun createCodeBridgeWebView(
     onFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Unit,
 ): WebView {
     var mainPageStartedAt = 0L
-    var appliedMainRenderingPolicy = ""
     fun consoleDiagnostic(message: ConsoleMessage, popup: Boolean): DiagnosticJavaScriptError {
         val raw = message.message().orEmpty()
         val lower = raw.lowercase()
@@ -1562,78 +1588,18 @@ private fun createCodeBridgeWebView(
     )
     onRendererStatus("HEALTHY")
     return WebView(context).apply {
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        // DeepSeek's sign-in/Turnstile page can stay blank when WebView's
-        // `; wv` / Version tokens are present. Keep the real Chromium UA,
-        // removing only those embedded-WebView markers.
-        settings.userAgentString = CodeBridgeBrowserCompatibility.browserUserAgent(
-            WebSettings.getDefaultUserAgent(context),
-        )
+        // 1218 plain parity: match DeepSeekPlainWebViewTestActivity, which
+        // rendered sign-in correctly. Only JavaScript and DOM storage are
+        // enabled; UA, viewport, zoom, text zoom, dark mode, layer,
+        // renderer priority, mixed content, file access, and multiple
+        // windows stay at Android WebView defaults. Cookies/session remain
+        // app-level through CookieManager.
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.loadsImagesAutomatically = true
-        settings.mediaPlaybackRequiresUserGesture = true
-        // Diagnostics proved disabling wide viewport makes JS report the
-        // physical 1080px width instead of about 384 CSS px. Enable the
-        // site's device-width viewport without overview zoom-out.
-        settings.useWideViewPort = CodeBridgeBrowserCompatibility.USE_WIDE_VIEW_PORT
-        settings.loadWithOverviewMode = CodeBridgeBrowserCompatibility.LOAD_WITH_OVERVIEW_MODE
-        setInitialScale(CodeBridgeBrowserCompatibility.INITIAL_SCALE_PERCENT)
-        settings.textZoom = 100
-        settings.setSupportZoom(true)
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-        settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-        settings.blockNetworkLoads = false
-        settings.blockNetworkImage = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            @Suppress("DEPRECATION")
-            settings.forceDark = WebSettings.FORCE_DARK_OFF
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            settings.isAlgorithmicDarkeningAllowed = false
-        }
-        layoutDirection = View.LAYOUT_DIRECTION_LTR
-        setBackgroundColor(Color.WHITE)
-        // 1216: hardware layer + IMPORTANT renderer priority for every
-        // provider. DeepSeek additionally gets a fresh instance, explicit
-        // lifecycle resume, and multiple windows disabled at creation.
-        appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
-            this,
-            initialUrl,
-            appliedMainRenderingPolicy,
-        )
-        isVerticalScrollBarEnabled = true
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        @Suppress("DEPRECATION")
-        settings.allowFileAccessFromFileURLs = false
-        @Suppress("DEPRECATION")
-        settings.allowUniversalAccessFromFileURLs = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.safeBrowsingEnabled = true
-        // Sign-in providers may use window.open. A real child WebView is
-        // created below so window.opener survives; routing the popup URL
-        // into this main WebView breaks Google Identity Services with
-        // "window.opener is null" on accounts.google.com/gsi/transform.
-        // No JS bridge is exposed to either window.
-        settings.setSupportMultipleWindows(
-            CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(initialUrl),
-        )
-        settings.javaScriptCanOpenWindowsAutomatically =
-            CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(initialUrl)
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (request.isForMainFrame) {
-                    appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                        view,
-                        uri.toString(),
-                        appliedMainRenderingPolicy,
-                    )
                 }
                 if (request.isForMainFrame &&
                     (uri.scheme == "https" || uri.scheme == "http") &&
@@ -1667,11 +1633,6 @@ private fun createCodeBridgeWebView(
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                    view,
-                    url,
-                    appliedMainRenderingPolicy,
-                )
                 mainPageStartedAt = System.currentTimeMillis()
                 onPageStartedAt(mainPageStartedAt)
                 onMainDocumentStatus("LOADING")
@@ -1681,34 +1642,14 @@ private fun createCodeBridgeWebView(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                    view,
-                    url,
-                    appliedMainRenderingPolicy,
-                )
                 onMainDocumentStatus("LOADED")
                 onPopupEvent("MAIN_NAVIGATION_FINISHED", url, "")
                 onLoadingChanged(false, 100)
                 onUrlChanged(url)
-                if (Uri.parse(url).host == "chat.deepseek.com") {
-                    // DeepSeek owns its sign-in layout. A previous injected
-                    // height:auto/min-height:0 stylesheet collapsed its
-                    // full-height shell to a white page, so only nudge the
-                    // native surface to repaint; never restyle the form.
-                    view.requestLayout()
-                    view.invalidate()
-                    view.onResume()
-                    view.resumeTimers()
-                }
                 CookieManager.getInstance().flush()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                    view,
-                    url,
-                    appliedMainRenderingPolicy,
-                )
                 onPopupEvent(
                     if (isReload) "MAIN_RELOAD_HISTORY" else "MAIN_REDIRECT_OR_HISTORY",
                     url,
@@ -1836,7 +1777,6 @@ private fun createCodeBridgeWebView(
                     return false
                 }
                 val popup = WebView(context)
-                var appliedPopupRenderingPolicy = ""
                 onPopupEvent("POPUP_CHILD_CREATED", view.url.orEmpty(), "")
                 configureAuthPopup(popup, context, view.settings.userAgentString)
                 popup.webViewClient = object : WebViewClient() {
@@ -1846,11 +1786,6 @@ private fun createCodeBridgeWebView(
                     ): Boolean {
                         val uri = request.url
                         if (request.isForMainFrame) {
-                            appliedPopupRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                                popupView,
-                                uri.toString(),
-                                appliedPopupRenderingPolicy,
-                            )
                         }
                         onPopupEvent(
                             "POPUP_NAVIGATION_REQUESTED",
@@ -1871,21 +1806,11 @@ private fun createCodeBridgeWebView(
                     }
 
                     override fun onPageStarted(popupView: WebView, url: String, favicon: Bitmap?) {
-                        appliedPopupRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                            popupView,
-                            url,
-                            appliedPopupRenderingPolicy,
-                        )
                         onPopupEvent("POPUP_NAVIGATION_STARTED", url, "")
                         onPopupChanged(url, popupView.title.orEmpty())
                     }
 
                     override fun onPageFinished(popupView: WebView, url: String) {
-                        appliedPopupRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                            popupView,
-                            url,
-                            appliedPopupRenderingPolicy,
-                        )
                         onPopupEvent(
                             "POPUP_PAGE_LOADED",
                             url,
@@ -1900,11 +1825,6 @@ private fun createCodeBridgeWebView(
                         url: String,
                         isReload: Boolean,
                     ) {
-                        appliedPopupRenderingPolicy = applyCodeBridgeRenderingPolicy(
-                            popupView,
-                            url,
-                            appliedPopupRenderingPolicy,
-                        )
                         onPopupEvent(
                             if (isReload) "POPUP_RELOAD_HISTORY" else "POPUP_REDIRECT_OR_HISTORY",
                             url,
@@ -2074,77 +1994,13 @@ private fun createCodeBridgeWebView(
     }
 }
 
-/**
- * Applies the host-scoped browser policy once per actual policy change.
- * Every provider uses the hardware layer and IMPORTANT renderer priority.
- * DeepSeek disables multiple windows; other providers keep OAuth popups.
- */
-private fun applyCodeBridgeRenderingPolicy(
-    view: WebView,
-    url: String?,
-    currentPolicyKey: String,
-): String {
-    val layer = CodeBridgeBrowserCompatibility.renderingLayerForUrl(url)
-    val priority = CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(url)
-    val multipleWindows = CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(url)
-    val policyKey = "${layer.name}:$priority:multipleWindows=$multipleWindows"
-    val desiredLayerType = View.LAYER_TYPE_HARDWARE
-    if (policyKey == currentPolicyKey && view.layerType == desiredLayerType &&
-        view.settings.supportMultipleWindows() == multipleWindows
-    ) {
-        return policyKey
-    }
-    view.setLayerType(desiredLayerType, null)
-    view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-    view.settings.setSupportMultipleWindows(multipleWindows)
-    view.settings.javaScriptCanOpenWindowsAutomatically =
-        CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(url)
-    view.requestLayout()
-    view.invalidate()
-    return policyKey
-}
-
 @SuppressLint("SetJavaScriptEnabled")
 private fun configureAuthPopup(popup: WebView, context: android.content.Context, userAgent: String?) {
     CookieManager.getInstance().setAcceptCookie(true)
-    CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
     popup.settings.userAgentString = userAgent
         ?: CodeBridgeBrowserCompatibility.browserUserAgent(WebSettings.getDefaultUserAgent(context))
     popup.settings.javaScriptEnabled = true
     popup.settings.domStorageEnabled = true
-    popup.settings.databaseEnabled = true
-    popup.settings.cacheMode = WebSettings.LOAD_DEFAULT
-    popup.settings.loadsImagesAutomatically = true
-    popup.settings.mediaPlaybackRequiresUserGesture = true
-    popup.settings.useWideViewPort = CodeBridgeBrowserCompatibility.USE_WIDE_VIEW_PORT
-    popup.settings.loadWithOverviewMode = CodeBridgeBrowserCompatibility.LOAD_WITH_OVERVIEW_MODE
-    popup.setInitialScale(CodeBridgeBrowserCompatibility.INITIAL_SCALE_PERCENT)
-    popup.settings.textZoom = 100
-    popup.settings.setSupportZoom(true)
-    popup.settings.builtInZoomControls = true
-    popup.settings.displayZoomControls = false
-    popup.settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        @Suppress("DEPRECATION")
-        popup.settings.forceDark = WebSettings.FORCE_DARK_OFF
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        popup.settings.isAlgorithmicDarkeningAllowed = false
-    }
-    popup.layoutDirection = View.LAYOUT_DIRECTION_LTR
-    popup.setBackgroundColor(Color.WHITE)
-    popup.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-    popup.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
-    popup.settings.allowFileAccess = false
-    popup.settings.allowContentAccess = false
-    @Suppress("DEPRECATION")
-    popup.settings.allowFileAccessFromFileURLs = false
-    @Suppress("DEPRECATION")
-    popup.settings.allowUniversalAccessFromFileURLs = false
-    popup.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    popup.settings.safeBrowsingEnabled = true
-    popup.settings.setSupportMultipleWindows(true)
-    popup.settings.javaScriptCanOpenWindowsAutomatically = true
 }
 
 private fun clearCookiesFor(origin: String?) {

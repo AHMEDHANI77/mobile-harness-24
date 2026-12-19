@@ -19,6 +19,9 @@ class BrowserDiagnosticsTest {
         webViewGeneration: Int = 3,
         providerTransitionCount: Int = 2,
         freshDeepSeekInstance: Boolean = true,
+        plainParityActive: Boolean = false,
+        automaticScriptsSuppressed: Boolean = false,
+        userAgentHasWebViewMarker: Boolean = false,
     ) =
         DiagnosticNativeWebView(
             widthPx = 1080,
@@ -42,6 +45,9 @@ class BrowserDiagnosticsTest {
             webViewGeneration = webViewGeneration,
             providerTransitionCount = providerTransitionCount,
             freshDeepSeekInstance = freshDeepSeekInstance,
+            plainParityActive = plainParityActive,
+            automaticScriptsSuppressed = automaticScriptsSuppressed,
+            userAgentHasWebViewMarker = userAgentHasWebViewMarker,
             url = BrowserDiagnostics.sanitizeUrl(url),
             title = "DeepSeek",
             userAgent = "Android 14 · Chrome/138 · Mobile",
@@ -323,31 +329,39 @@ class BrowserDiagnosticsTest {
             url = url,
             nativeOverride = native(
                 url = url,
-                layerType = "HARDWARE",
-                renderingExperiment = "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW",
+                layerType = "NONE",
+                renderingExperiment = "DEEPSEEK_PLAIN_PARITY",
                 deepSeekSoftwareLayerActive = false,
-                rendererPriorityPolicy = "IMPORTANT",
+                rendererPriorityPolicy = "BOUND_DEFAULT",
                 supportMultipleWindows = false,
                 lifecycleResumed = true,
                 webViewGeneration = 4,
                 providerTransitionCount = 1,
                 freshDeepSeekInstance = true,
+                plainParityActive = true,
+                automaticScriptsSuppressed = true,
+                userAgentHasWebViewMarker = true,
             ),
         )
         val nativeJson = snapshot.toJson().getJSONObject("nativeWebView")
-        assertEquals("HARDWARE", nativeJson.getString("layerType"))
+        assertEquals("NONE", nativeJson.getString("layerType"))
         assertEquals(
-            "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW",
+            "DEEPSEEK_PLAIN_PARITY",
             nativeJson.getString("renderingExperiment"),
         )
         assertFalse(nativeJson.getBoolean("deepSeekSoftwareLayerActive"))
-        assertEquals("IMPORTANT", nativeJson.getString("rendererPriorityPolicy"))
+        assertEquals("BOUND_DEFAULT", nativeJson.getString("rendererPriorityPolicy"))
         assertFalse(nativeJson.getBoolean("supportMultipleWindows"))
         assertTrue(nativeJson.getBoolean("lifecycleResumed"))
         assertEquals(4, nativeJson.getInt("webViewGeneration"))
         assertEquals(1, nativeJson.getInt("providerTransitionCount"))
         assertTrue(nativeJson.getBoolean("freshDeepSeekInstance"))
+        assertTrue(nativeJson.getBoolean("plainParityActive"))
+        assertTrue(nativeJson.getBoolean("automaticScriptsSuppressed"))
+        assertTrue(nativeJson.getBoolean("userAgentHasWebViewMarker"))
         assertTrue(snapshot.summary().contains("lifecycleResumed=true"))
+        assertTrue(snapshot.summary().contains("plainParity=true"))
+        assertTrue(snapshot.summary().contains("autoScriptsSuppressed=true"))
         assertTrue(snapshot.summary().contains("documentHasFocus=true"))
     }
 
