@@ -46,8 +46,30 @@ class CodeBridgeSettingsTest {
 
     @Test
     fun urlsAreNormalizedAndCredentialsRejected() {
-        assertEquals("https://chatgpt.com/", normalizeWebUrl("chatgpt.com/"))
+        assertEquals("https://chat.deepseek.com/", normalizeWebUrl("chat.deepseek.com/"))
         assertEquals(null, normalizeWebUrl("https://user:pass@example.com/"))
-        assertEquals("https://claude.ai", originOf("https://claude.ai/chat/abc"))
+        assertEquals("https://chat.deepseek.com", originOf("https://chat.deepseek.com/chat/abc"))
+    }
+
+    @Test
+    fun removedProviderSettingsMigrateToDeepSeek() {
+        val migrated = CodeBridgeSettings(
+            favoriteUrls = listOf(
+                "https://chatgpt.com/",
+                "https://claude.ai/",
+                "https://gemini.google.com/app",
+                "https://grok.com/",
+                "https://www.perplexity.ai/",
+            ),
+            lastUrl = "https://claude.ai/new",
+        ).normalized()
+        assertEquals(listOf("https://chat.deepseek.com/"), migrated.favoriteUrls)
+        assertEquals("https://chat.deepseek.com/", migrated.lastUrl)
+        val retained = CodeBridgeSettings(
+            favoriteUrls = listOf("https://chat.deepseek.com/sign_in"),
+            lastUrl = "https://chat.deepseek.com/sign_in",
+        ).normalized()
+        assertEquals(listOf("https://chat.deepseek.com/sign_in"), retained.favoriteUrls)
+        assertEquals("https://chat.deepseek.com/sign_in", retained.lastUrl)
     }
 }

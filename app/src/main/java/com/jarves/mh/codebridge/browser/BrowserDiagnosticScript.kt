@@ -1,6 +1,5 @@
 package com.jarves.mh.codebridge.browser
 
-import com.jarves.mh.codebridge.settings.CodeBridgeSiteCalibration
 import org.json.JSONArray
 
 /**
@@ -8,21 +7,19 @@ import org.json.JSONArray
  * installs handlers in the page, and it exposes no native bridge.
  */
 object BrowserDiagnosticScript {
-    fun script(adapter: CodeBridgeSiteAdapter, calibration: CodeBridgeSiteCalibration): String {
-        fun selectors(calibrated: String, defaults: List<String>): List<String> =
-            listOf(calibrated.trim()).filter { it.isNotBlank() } + defaults
+    fun script(adapter: CodeBridgeSiteAdapter): String {
         return BODY
             .replace(
                 "__CB_COMPOSER_SELECTORS__",
-                JSONArray(selectors(calibration.composerSelector, adapter.composerSelectors)).toString(),
+                JSONArray(adapter.composerSelectors).toString(),
             )
             .replace(
                 "__CB_SEND_SELECTORS__",
-                JSONArray(selectors(calibration.sendSelector, adapter.sendSelectors)).toString(),
+                JSONArray(adapter.sendSelectors).toString(),
             )
             .replace(
                 "__CB_RESPONSE_SELECTORS__",
-                JSONArray(selectors(calibration.responseSelector, adapter.responseSelectors)).toString(),
+                JSONArray(adapter.responseSelectors).toString(),
             )
             .replace("__CB_GENERATING_SELECTORS__", JSONArray(adapter.generatingSelectors).toString())
     }
@@ -218,7 +215,7 @@ object BrowserDiagnosticScript {
             const style = styleOf(el);
             const rect = rectOf(el);
             if (!style || !intersects(rect)) return false;
-            // ChatGPT's sticky <main>/<footer> app layout is not an overlay.
+            // A sticky <main>/<footer> app layout is not an overlay.
             if (/^(MAIN|FOOTER|HEADER|NAV)$/.test(el.tagName || '')) return false;
             if (/^(main|banner|contentinfo|navigation)$/.test(
               (el.getAttribute && el.getAttribute('role') || '').toLowerCase())) return false;

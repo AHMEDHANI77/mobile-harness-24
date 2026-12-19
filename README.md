@@ -13,7 +13,7 @@ A personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness
 [![Ubuntu 24.04](https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#what-changed-in-this-fork)
 [![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-**Current source version:** `1.0.11-ubuntu24.14-deepseek-software-layer` · **versionCode 1215**
+**Current source version:** `1.0.11-ubuntu24.15-deepseek-lifecycle` · **versionCode 1216**
 
 </div>
 
@@ -56,8 +56,8 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 
 ### Embedded AI browser
 
-- One AI site at a time, with persistent cookies/DOM storage and per-site clear-data controls.
-- Conservative adapters for ChatGPT, Claude, Gemini, DeepSeek, Grok, and Perplexity, plus a generic semantic fallback.
+- DeepSeek-only embedded browser, with persistent cookies/DOM storage and clear-data controls. Other AI websites are not supported in the embedded browser; use paste/share import for them.
+- Conservative DeepSeek adapter with explicit WebView lifecycle resume and a fresh WebView instance when entering DeepSeek.
 - Project-context generation with secret/build/cache exclusions and a delivery ledger to avoid resending identical context.
 - Manual context insertion, manual insert-and-send after rechecking the send button, and auto-send only at high confidence with a visible enabled send button and reliable conversation ID.
 - Response capture only after completion, nonce validation, and stabilization.
@@ -65,7 +65,7 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 - No JavaScript interface exposes files, Git, shell, or terminal access to websites.
 - Login, MFA, CAPTCHA, and provider anti-bot checks are never bypassed.
 
-Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. DeepSeek sign-in is currently under a software-layer rendering experiment in versionCode 1215 because its DOM loads correctly but the page has painted blank on the maintainer's phone. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
+Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. DeepSeek sign-in is currently under a software-layer rendering experiment in versionCode 1216 because its DOM loads correctly but the page has painted blank on the maintainer's phone. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
 
 ## Delta Update
 
@@ -139,7 +139,7 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 
 دي نسخة معدّلة شخصية من مشروع [Mobile Harness](https://github.com/techjarves/Mobile-Harness) الأصلي، معمولة عشان تطوير تطبيقات أندرويد والشغل مع وكلاء ذكاء اصطناعي من الموبايل نفسه، خصوصًا باستخدام خطة Antigravity المجانية. اتجربت على Redmi Note 14 4G بذاكرة 8 جيجا، ومنها بناء تطبيق Kotlin/Jetpack Compose على الموبايل.
 
-**إصدار السورس الحالي:** `1.0.11-ubuntu24.14-deepseek-software-layer` · **versionCode 1215**
+**إصدار السورس الحالي:** `1.0.11-ubuntu24.15-deepseek-lifecycle` · **versionCode 1216**
 
 > [!IMPORTANT]
 > لسه مفيش APK منشور في GitHub Releases للنسخة المعدّلة دي. ابنِها من السورس أو استخدم APK/Delta يبعته صاحب النسخة مباشرة. نسخ المشروع الأصلي بتستخدم Package وتوقيع مختلفين وUbuntu 20.04، فهي مش تحديثات لـMobile Harness 24.
@@ -166,9 +166,9 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 - Trusted Auto Apply اختياري ومقفول افتراضيًا، وللإنشاء/التعديل العادي فقط.
 - مفيش تنفيذ أوامر Terminal من ردود الذكاء الاصطناعي، ومفيش Commit أو Push تلقائي.
 
-المتصفح المدمج بيحفظ جلسات المواقع ويدعم محولات محافظة لـChatGPT وClaude وGemini وDeepSeek وGrok وPerplexity، مع تشخيص لصحة الصفحة والمحول وجاهزية الأتمتة وتصدير تقارير منقحة. تسجيل الدخول وCAPTCHA وفحوص الحماية ما بيتمش تجاوزها.
+المتصفح المدمج بقى لـDeepSeek فقط وبيحفظ جلسته، مع تشخيص لصحة الصفحة والمحول وجاهزية الأتمتة وتصدير تقارير منقحة. باقي مواقع الذكاء الاصطناعي مش مدعومة في المتصفح المدمج، لكن الاستيراد باللصق أو المشاركة لسه شغال لها. تسجيل الدخول وCAPTCHA وفحوص الحماية ما بيتمش تجاوزها.
 
-مواقع المزودين بتتغير بسرعة وممكن تقيّد WebView، فتجربة الدخول والثقة ممكن تختلف حسب الموقع والحساب والمنطقة. صفحة دخول DeepSeek حاليًا تحت تجربة Software Layer في 1215 لأن عناصرها بتحمل في DOM لكنها ظهرت بيضاء على موبايل صاحب النسخة. الاستيراد باللصق أو المشاركة هو البديل الموثوق لو موقع منع المتصفح المدمج.
+صفحة دخول DeepSeek ظهرت بيضاء على موبايل صاحب النسخة رغم اكتمال DOM. نسخة 1216 بتلغي تجربة Software Layer غير الناجحة، وبتربط WebView بـlifecycle صراحة، وبتنشئ WebView جديد عند دخول DeepSeek، وبتقفل multiple windows له. ده ما بيحذفش وكلاء Antigravity أو Claude Code أو DeepSeek Harness الأساسيين.
 
 ## Delta Update
 

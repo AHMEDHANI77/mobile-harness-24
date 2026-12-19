@@ -33,6 +33,12 @@ data class DiagnosticNativeWebView(
     val renderingExperiment: String = "NONE",
     val deepSeekSoftwareLayerActive: Boolean = false,
     val rendererPriorityPolicy: String = "UNKNOWN",
+    val supportMultipleWindows: Boolean = true,
+    val javaScriptCanOpenWindowsAutomatically: Boolean = true,
+    val lifecycleResumed: Boolean = false,
+    val webViewGeneration: Int = 0,
+    val providerTransitionCount: Int = 0,
+    val freshDeepSeekInstance: Boolean = false,
     val url: String = "",
     val title: String = "",
     val userAgent: String = "",
@@ -251,7 +257,12 @@ data class BrowserDiagnosticSnapshot(
             "Rendering layer: ${nativeWebView.layerType} · experiment=" +
                 "${nativeWebView.renderingExperiment} · DeepSeek software active=" +
                 "${nativeWebView.deepSeekSoftwareLayerActive} · renderer priority=" +
-                nativeWebView.rendererPriorityPolicy,
+                "${nativeWebView.rendererPriorityPolicy} · multipleWindows=" +
+                "${nativeWebView.supportMultipleWindows} · lifecycleResumed=" +
+                "${nativeWebView.lifecycleResumed} · generation=" +
+                "${nativeWebView.webViewGeneration} · transitions=" +
+                "${nativeWebView.providerTransitionCount} · freshDeepSeek=" +
+                nativeWebView.freshDeepSeekInstance,
         )
         appendLine(
             "Focus: documentHasFocus=${viewport?.documentHasFocus ?: false} · " +
@@ -301,6 +312,15 @@ data class BrowserDiagnosticSnapshot(
             .put("renderingExperiment", nativeWebView.renderingExperiment)
             .put("deepSeekSoftwareLayerActive", nativeWebView.deepSeekSoftwareLayerActive)
             .put("rendererPriorityPolicy", nativeWebView.rendererPriorityPolicy)
+            .put("supportMultipleWindows", nativeWebView.supportMultipleWindows)
+            .put(
+                "javaScriptCanOpenWindowsAutomatically",
+                nativeWebView.javaScriptCanOpenWindowsAutomatically,
+            )
+            .put("lifecycleResumed", nativeWebView.lifecycleResumed)
+            .put("webViewGeneration", nativeWebView.webViewGeneration)
+            .put("providerTransitionCount", nativeWebView.providerTransitionCount)
+            .put("freshDeepSeekInstance", nativeWebView.freshDeepSeekInstance)
             .put("userAgent", nativeWebView.userAgent)
             .put("loadingProgress", nativeWebView.loadingProgress)
             .put("loading", nativeWebView.loading)
@@ -637,7 +657,7 @@ object BrowserDiagnostics {
                 .containsMatchIn(overlay.backgroundColor.lowercase()) ||
             "bg-transparent" in label
         // pointer-events:none cannot intercept touches, even when a large
-        // Angular/Gemini shell element geometrically covers the composer.
+        // A large shell element geometrically covers the composer.
         // It is evidence to report, never an auth/blocking overlay.
         if (overlay.pointerEvents.equals("none", ignoreCase = true)) {
             return "NON_BLOCKING_OVERLAY"
@@ -778,7 +798,7 @@ object BrowserDiagnostics {
         // body height can be 0, and sidebars/history can add many offscreen
         // elements. Neither is evidence of a blank page when the viewport is
         // correct and real content/composer are painted inside it (1211
-        // diagnostics: Claude/Gemini composers were visible at 384x668).
+        // diagnostics: composers were visible at 384x668).
         val hiddenOrOffscreen = viewport != null &&
             viewport.visibleElementCount > 10 &&
             viewport.inViewportVisibleElementCount <= 2

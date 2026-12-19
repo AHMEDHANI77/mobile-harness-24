@@ -1,6 +1,5 @@
 package com.jarves.mh.codebridge.browser
 
-import com.jarves.mh.codebridge.settings.CodeBridgeSiteCalibration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,25 +9,27 @@ import org.junit.Test
 
 class CodeBridgeBrowserLogicTest {
     @Test
-    fun knownProviderAndConversationCanReachHighConfidence() {
-        val adapter = CodeBridgeAdapterRegistry.forUrl("https://chatgpt.com/c/abc123456")
+    fun deepSeekConversationCanReachHighConfidence() {
+        val url = "https://chat.deepseek.com/a/chat/s/abc123456"
+        val adapter = CodeBridgeAdapterRegistry.forUrl(url)
         val health = CodeBridgeAdapterRegistry.evaluateHealth(
             adapter = adapter,
-            url = "https://chatgpt.com/c/abc123456",
+            url = url,
             composerCount = 1,
             sendCount = 1,
             responseCount = 2,
             generating = false,
             loginLikely = false,
-            calibrated = false,
         )
-        assertEquals("chatgpt", adapter.id)
+        assertEquals("deepseek", adapter.id)
+        assertEquals(listOf("deepseek"), CodeBridgeAdapterRegistry.providers.map { it.id })
         assertEquals(AdapterConfidence.HIGH, health.confidence)
         assertTrue(health.canAutoSend)
+        assertTrue(CodeBridgeAdapterRegistry.isTrustedForAutomation(url))
     }
 
     @Test
-    fun ambiguousComposerAndUnsupportedSiteFailSafe() {
+    fun ambiguousComposerAndRemovedProvidersFailSafe() {
         val adapter = CodeBridgeAdapterRegistry.forUrl("https://example.com/chat/12345678")
         val health = CodeBridgeAdapterRegistry.evaluateHealth(
             adapter = adapter,
@@ -38,65 +39,56 @@ class CodeBridgeBrowserLogicTest {
             responseCount = 1,
             generating = false,
             loginLikely = false,
-            calibrated = false,
         )
         assertEquals(AdapterConfidence.LOW, health.confidence)
         assertFalse(health.canAutoSend)
-        assertFalse(
-            CodeBridgeAdapterRegistry.isTrustedForAutomation(
-                "https://example.com/",
-                CodeBridgeSiteCalibration(),
-            ),
-        )
-        assertTrue(
-            CodeBridgeAdapterRegistry.isTrustedForAutomation(
-                "https://example.com/",
-                CodeBridgeSiteCalibration(composerSelector = "textarea"),
-            ),
-        )
+        listOf(
+            "https://chatgpt.com/",
+            "https://claude.ai/",
+            "https://gemini.google.com/app",
+            "https://grok.com/",
+            "https://www.perplexity.ai/",
+            "https://example.com/",
+        ).forEach { url ->
+            assertFalse(CodeBridgeAdapterRegistry.isTrustedForAutomation(url))
+            assertEquals(
+                "https://chat.deepseek.com/",
+                CodeBridgeBrowserCompatibility.recoveredInitialUrl(url),
+            )
+        }
     }
 
     @Test
     fun disabledSendButtonStillIdentifiesComposerAndManualSendPath() {
-        val adapter = CodeBridgeAdapterRegistry.forUrl("https://claude.ai/chat/abc123456")
+        val url = "https://chat.deepseek.com/a/chat/s/abc123456"
+        val adapter = CodeBridgeAdapterRegistry.forUrl(url)
         val health = CodeBridgeAdapterRegistry.evaluateHealth(
             adapter = adapter,
-            url = "https://claude.ai/chat/abc123456",
+            url = url,
             composerCount = 1,
             sendCount = 1,
             sendEnabledCount = 0,
             responseCount = 0,
             generating = false,
             loginLikely = false,
-            calibrated = false,
         )
         assertEquals(AdapterConfidence.HIGH, health.confidence)
         assertTrue(health.canManualSend)
         assertFalse(health.canAutoSend)
         assertTrue(health.message.contains("enable after context"))
         val enabled = CodeBridgeAdapterRegistry.evaluateHealth(
-            adapter, "https://claude.ai/chat/abc123456", 1, 1, 1, 0,
-            generating = false, loginLikely = false, calibrated = false,
+            adapter, url, 1, 1, 1, 0,
+            generating = false, loginLikely = false,
         )
         assertTrue(enabled.canAutoSend)
     }
 
     @Test
-    fun providerSelectorsCoverScreenshotProviders() {
-        val byId = CodeBridgeAdapterRegistry.providers.associateBy { it.id }
-        assertTrue(byId.getValue("chatgpt").composerSelectors.any { it.contains("prompt-textarea") })
-        assertTrue(byId.getValue("chatgpt").composerSelectors.any { it.contains("ProseMirror") })
-        assertTrue(byId.getValue("chatgpt").composerSelectors.any { it.contains("اسأل") })
-        assertTrue(byId.getValue("chatgpt").sendSelectors.any { it.contains("composer-submit-button") })
-        assertTrue(byId.getValue("chatgpt").sendSelectors.any { it.contains("إرسال") })
-        assertTrue(byId.getValue("claude").composerSelectors.any { it.contains("ProseMirror") })
-        assertTrue(byId.getValue("gemini").composerSelectors.any { it.contains("ql-editor") })
-        assertTrue(byId.getValue("perplexity").composerSelectors.any { it.contains("ask") })
-        assertTrue(byId.getValue("deepseek").composerSelectors.any { it.contains("deepseek") })
-        assertTrue(byId.getValue("grok").composerSelectors.any { it.contains("ask") })
-        val healthScript = CodeBridgeBrowserScripts.health(
-            byId.getValue("gemini"), CodeBridgeSiteCalibration(),
-        )
+    fun deepSeekSelectorsAndScriptsAreRetained() {
+        val adapter = CodeBridgeAdapterRegistry.deepSeek
+        assertTrue(adapter.composerSelectors.any { it.contains("deepseek") })
+        assertTrue(adapter.sendSelectors.any { it.contains("send") })
+        val healthScript = CodeBridgeBrowserScripts.health(adapter)
         assertTrue(healthScript.contains("sendEnabledCount"))
         assertTrue(healthScript.contains("sendCandidateItems"))
         assertTrue(healthScript.contains("isSearchOrLoginField"))
@@ -137,56 +129,81 @@ class CodeBridgeBrowserLogicTest {
     }
 
     @Test
-    fun deepSeekOnlyUsesSoftwareLayerAndDefaultRendererPriority() {
+    fun deepSeekUsesHardwareLayerLifecycleAndFreshInstancePolicy() {
+        val deepSeek = "https://chat.deepseek.com/sign_in"
         assertEquals(
-            CodeBridgeBrowserCompatibility.RenderingLayer.SOFTWARE,
-            CodeBridgeBrowserCompatibility.renderingLayerForUrl(
-                "https://chat.deepseek.com/sign_in",
-            ),
+            CodeBridgeBrowserCompatibility.RenderingLayer.HARDWARE,
+            CodeBridgeBrowserCompatibility.renderingLayerForUrl(deepSeek),
         )
         assertEquals(
-            "BOUND_DEFAULT",
-            CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(
-                "https://chat.deepseek.com/sign_in",
-            ),
-        )
-        assertTrue(
-            CodeBridgeBrowserCompatibility.deepSeekSoftwareLayerExperimentActive(
-                "https://chat.deepseek.com/sign_in",
-                "SOFTWARE",
-            ),
+            "IMPORTANT",
+            CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(deepSeek),
         )
         assertFalse(
             CodeBridgeBrowserCompatibility.deepSeekSoftwareLayerExperimentActive(
-                "https://chat.deepseek.com/sign_in",
-                "HARDWARE",
+                deepSeek,
+                "SOFTWARE",
             ),
         )
-        listOf(
-            "https://claude.ai/new",
-            "https://chatgpt.com/",
-            "https://gemini.google.com/app",
-            "https://grok.com/",
-            "https://www.perplexity.ai/",
-            "https://deepseek.example.com/",
-            "https://chat.deepseek.com.evil.example/sign_in",
-            null,
-        ).forEach { url ->
-            assertEquals(
-                CodeBridgeBrowserCompatibility.RenderingLayer.HARDWARE,
-                CodeBridgeBrowserCompatibility.renderingLayerForUrl(url),
-            )
-            assertEquals(
-                "IMPORTANT",
-                CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(url),
-            )
-            assertFalse(
-                CodeBridgeBrowserCompatibility.deepSeekSoftwareLayerExperimentActive(
-                    url,
-                    "SOFTWARE",
-                ),
-            )
-        }
+        assertFalse(CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(deepSeek))
+        assertFalse(
+            CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(deepSeek),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(
+                "https://accounts.google.com/signin",
+            ),
+        )
+        assertEquals(
+            CodeBridgeBrowserCompatibility.WebViewLifecycleAction.RESUME,
+            CodeBridgeBrowserCompatibility.lifecycleAction("ON_RESUME"),
+        )
+        assertEquals(
+            CodeBridgeBrowserCompatibility.WebViewLifecycleAction.PAUSE,
+            CodeBridgeBrowserCompatibility.lifecycleAction("ON_PAUSE"),
+        )
+        assertEquals(
+            CodeBridgeBrowserCompatibility.WebViewLifecycleAction.NONE,
+            CodeBridgeBrowserCompatibility.lifecycleAction("ON_CREATE"),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                currentInstanceIsDeepSeek = false,
+                targetUrl = deepSeek,
+                explicitNavigation = false,
+            ),
+        )
+        assertFalse(
+            CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                currentInstanceIsDeepSeek = true,
+                targetUrl = "https://chat.deepseek.com/a/chat/s/abc",
+                explicitNavigation = true,
+            ),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                currentInstanceIsDeepSeek = true,
+                targetUrl = deepSeek,
+                explicitNavigation = true,
+                explicitRetry = true,
+            ),
+        )
+        assertTrue(
+            CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                currentInstanceIsDeepSeek = true,
+                targetUrl = "https://example.com/",
+                explicitNavigation = true,
+            ),
+        )
+        assertFalse(
+            CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                currentInstanceIsDeepSeek = true,
+                targetUrl = "https://accounts.google.com/signin",
+                explicitNavigation = false,
+            ),
+        )
+        assertTrue(CodeBridgeBrowserCompatibility.webContentsDebuggingEnabled(true))
+        assertFalse(CodeBridgeBrowserCompatibility.webContentsDebuggingEnabled(false))
     }
 
     @Test
@@ -368,7 +385,7 @@ class CodeBridgeBrowserLogicTest {
         )
         assertEquals(
             CodeBridgeBrowserCompatibility.MainFrameNavigation.ALLOW,
-            CodeBridgeBrowserCompatibility.mainFrameNavigation("https://claude.ai/login"),
+            CodeBridgeBrowserCompatibility.mainFrameNavigation("https://chat.deepseek.com/sign_in"),
         )
         assertEquals(
             CodeBridgeBrowserCompatibility.MainFrameNavigation.ALLOW,
@@ -392,7 +409,7 @@ class CodeBridgeBrowserLogicTest {
         )
         assertTrue(
             CodeBridgeBrowserCompatibility.isSensitiveAuthUrl(
-                "https://claude.ai/auth/callback?code=secret",
+                "https://chat.deepseek.com/auth/callback?code=secret",
             ),
         )
         assertFalse(
@@ -401,7 +418,7 @@ class CodeBridgeBrowserLogicTest {
             ),
         )
         assertEquals(
-            "https://claude.ai/",
+            "https://chat.deepseek.com/",
             CodeBridgeBrowserCompatibility.recoveredInitialUrl(
                 "https://accounts.google.com/gsi/transform",
             ),
@@ -429,7 +446,7 @@ class CodeBridgeBrowserLogicTest {
         )
         assertTrue(
             CodeBridgeBrowserCompatibility.shouldSuppressBlankPage(
-                "https://claude.ai/login",
+                "https://chat.deepseek.com/sign_in",
                 popupOpen = true,
                 metrics = null,
             ),

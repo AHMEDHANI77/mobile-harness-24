@@ -18,35 +18,51 @@ pages are not automation-ready and cannot receive high confidence. The safety
 gate blocks context injection, automatic send, manual send through CodeBridge,
 and response capture on unhealthy pages.
 
-## DeepSeek software-layer experiment (1215)
+## DeepSeek lifecycle/fresh-WebView fix (1216)
 
-Ahmed's 1214 evidence showed DeepSeek's sign-in DOM and auth controls with
-normal geometry/colors and no JS/resource/SSL errors, while the expanded
-WebView painted white and taps did not focus an input. To isolate
-paint/compositing, `chat.deepseek.com` alone uses
-`View.LAYER_TYPE_SOFTWARE` and the platform-default BOUND renderer priority.
-Other providers keep `LAYER_TYPE_HARDWARE` and IMPORTANT renderer priority.
-The policy is applied before the initial load and on main-frame navigation,
-without repeated toggling when the policy is unchanged. A DeepSeek popup
-receives the same policy; other auth popups are unchanged.
+Ahmed's 1215 evidence showed the software layer did not fix DeepSeek's
+blank sign-in page. Diagnostics also showed `visibilityState=hidden` for
+long periods despite a visible/attached WebView, becoming visible only
+after reload, with `activeElement=body` and no input focus from touch.
 
-Reports include the actual native `layerType`, `renderingExperiment`,
-`deepSeekSoftwareLayerActive`, and `rendererPriorityPolicy`. Focus evidence
-is limited to `document.hasFocus()`, `visibilityState`, and the active
-element's tag/type/role. Entered values are never read.
+VersionCode 1216 therefore:
+
+- reverts every provider to `LAYER_TYPE_HARDWARE` and IMPORTANT renderer
+  priority;
+- explicitly calls `WebView.onResume()` and `resumeTimers()` on lifecycle
+  resume, after WebView creation/provider transition, and after DeepSeek
+  page finish; calls `onPause()` on lifecycle pause without globally
+  pausing timers;
+- creates a fresh WebView instance when entering DeepSeek or explicitly
+  retrying its blank page, while preserving app-level cookies/session;
+- disables multiple windows and automatic window opening for DeepSeek only
+  (this may affect Google sign-in if it requires a popup);
+- enables WebContents debugging only in debuggable builds.
+
+The embedded browser is DeepSeek-only. Other AI providers were removed
+from its registry, favorites, trusted origins, and calibration UI; saved
+settings migrate to DeepSeek. Paste/share import remains generic, and the
+core Antigravity, Claude Code, and DeepSeek Harness agents are unchanged.
+
+Reports include native `layerType`, `renderingExperiment`,
+`supportMultipleWindows`, `lifecycleResumed`, `webViewGeneration`,
+`providerTransitionCount`, `freshDeepSeekInstance`, and
+`rendererPriorityPolicy`. Focus evidence is limited to
+`document.hasFocus()`, `visibilityState`, and the active element's
+tag/type/role. Entered values are never read.
 
 ## On-device use
 
 1. Open a project, then CodeBridge, then **AI browser**.
-2. Open one provider and wait for the page to settle.
+2. Open DeepSeek and wait for the page to settle.
 3. Tap **Diagnostics**.
 4. Tap **Run diagnostics**.
 5. Optionally capture a screenshot of the visible browser only. It is not
    uploaded; choose Share or Save yourself.
 6. Copy the summary or export the JSON report.
-7. Repeat for ChatGPT, Perplexity, Grok, Gemini, Claude, and DeepSeek.
-8. If testing login manually, run diagnostics before login, after a popup
-   opens/closes, and after returning to the provider.
+7. Repeat after sign-in and after opening a conversation.
+8. If testing login manually, run diagnostics before login, after any auth
+   redirect/popup, and after returning to DeepSeek.
 
 Diagnostics also run in a bounded way after page load settles, after popup
 close settles, before context injection/send, and at most every 15 seconds

@@ -43,17 +43,12 @@
     <string name="codebridge_browser_back">Back</string>
     <string name="codebridge_browser_forward">Forward</string>
     <string name="codebridge_browser_reload">Reload</string>
-    <string name="codebridge_browser_favorite">Favorite</string>
-    <string name="codebridge_browser_unfavorite">Unfavorite</string>
-    <string name="codebridge_browser_calibrate">Calibrate</string>
     <string name="codebridge_browser_address">Website address</string>
     <string name="codebridge_browser_go">Go</string>
     <string name="codebridge_browser_refresh_context">Refresh context</string>
     <string name="codebridge_browser_insert_context">Insert context</string>
     <string name="codebridge_browser_send_context">Insert + send</string>
     <string name="codebridge_browser_clear_site">Log out / clear site data</string>
-    <string name="codebridge_browser_save_calibration">Save calibration</string>
-    <string name="codebridge_browser_calibration_help">Optional CSS selectors for this exact origin. Automation stops when matches are ambiguous.</string>
     <string name="codebridge_browser_blank_title">This page did not render</string>
     <string name="codebridge_browser_blank_help">The site finished loading but returned a blank page. Retry, clear only this site\'s data, or open it in your external browser.</string>
     <string name="codebridge_browser_console_error">Page error: %1$s</string>

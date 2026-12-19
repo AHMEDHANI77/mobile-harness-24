@@ -3,15 +3,6 @@ package com.jarves.mh.codebridge.settings
 import android.content.Context
 import java.net.URI
 
-data class CodeBridgeSiteCalibration(
-    val composerSelector: String = "",
-    val sendSelector: String = "",
-    val responseSelector: String = "",
-) {
-    val isConfigured: Boolean
-        get() = composerSelector.isNotBlank() || sendSelector.isNotBlank() || responseSelector.isNotBlank()
-}
-
 data class CodeBridgeSettings(
     val autoApplySafe: Boolean = false,
     val autoSendContext: Boolean = true,
@@ -33,20 +24,18 @@ data class CodeBridgeSettings(
         protectedPatterns = cleanPatterns(protectedPatterns),
         excludedPatterns = cleanPatterns(excludedPatterns),
         sensitivePatterns = cleanPatterns(sensitivePatterns),
-        favoriteUrls = favoriteUrls.mapNotNull(::normalizeWebUrl).distinct().take(20)
+        // CodeBridge's embedded browser is DeepSeek-only. Migrate saved
+        // favorites/last-site values from removed providers to DeepSeek.
+        favoriteUrls = favoriteUrls.mapNotNull(::normalizeWebUrl)
+            .filter(::isDeepSeekWebUrl).distinct().take(20)
             .ifEmpty { DEFAULT_FAVORITES },
-        lastUrl = normalizeWebUrl(lastUrl) ?: DEFAULT_FAVORITES.first(),
+        lastUrl = normalizeWebUrl(lastUrl)?.takeIf(::isDeepSeekWebUrl)
+            ?: DEFAULT_FAVORITES.first(),
     )
 
     companion object {
-        val DEFAULT_FAVORITES = listOf(
-            "https://chatgpt.com/",
-            "https://claude.ai/",
-            "https://gemini.google.com/app",
-            "https://chat.deepseek.com/",
-            "https://grok.com/",
-            "https://www.perplexity.ai/",
-        )
+        const val DEEPSEEK_URL = "https://chat.deepseek.com/"
+        val DEFAULT_FAVORITES = listOf(DEEPSEEK_URL)
     }
 }
 
@@ -85,24 +74,6 @@ class CodeBridgeSettingsStore(context: Context) {
             .apply()
     }
 
-    fun calibration(origin: String): CodeBridgeSiteCalibration {
-        val prefix = calibrationPrefix(origin)
-        return CodeBridgeSiteCalibration(
-            composerSelector = preferences.getString(prefix + "composer", "").orEmpty(),
-            sendSelector = preferences.getString(prefix + "send", "").orEmpty(),
-            responseSelector = preferences.getString(prefix + "response", "").orEmpty(),
-        )
-    }
-
-    fun saveCalibration(origin: String, calibration: CodeBridgeSiteCalibration) {
-        val prefix = calibrationPrefix(origin)
-        preferences.edit()
-            .putString(prefix + "composer", calibration.composerSelector.trim().take(500))
-            .putString(prefix + "send", calibration.sendSelector.trim().take(500))
-            .putString(prefix + "response", calibration.responseSelector.trim().take(500))
-            .apply()
-    }
-
     fun activeNonce(projectId: String, origin: String): String? =
         preferences.getString("nonce.${stableKey(projectId)}.${stableKey(origin)}", null)
 
@@ -111,8 +82,6 @@ class CodeBridgeSettingsStore(context: Context) {
             .putString("nonce.${stableKey(projectId)}.${stableKey(origin)}", nonce)
             .apply()
     }
-
-    private fun calibrationPrefix(origin: String): String = "calibration.${stableKey(origin)}."
 
     private fun stableKey(value: String): String =
         value.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(120)
@@ -185,3 +154,9 @@ private fun encodeList(values: List<String>): String =
 
 private fun decodeList(value: String?): List<String> =
     value.orEmpty().lines().map { it.trim() }.filter { it.isNotBlank() }
+
+fun isDeepSeekWebUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase() == "https" && uri.host?.lowercase() == "chat.deepseek.com"
+}

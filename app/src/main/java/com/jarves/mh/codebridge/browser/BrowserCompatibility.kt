@@ -27,30 +27,59 @@ internal object CodeBridgeBrowserCompatibility {
     enum class ScreenshotCaptureMethod { PIXEL_COPY, WEBVIEW_DRAW_FALLBACK }
 
     /**
-     * Ahmed's 1214 DeepSeek evidence: the sign-in DOM and auth controls had
-     * normal geometry/colors and no JS/resource errors, yet the expanded
-     * WebView painted white and taps did not focus an input. Isolate the
-     * paint/compositing variable by using a software layer only for
-     * chat.deepseek.com; every other provider keeps the hardware layer.
+     * Ahmed's 1215 software-layer experiment did not fix DeepSeek: the
+     * sign-in page stayed white and taps did not focus an input. Expert
+     * review of the diagnostics found visibilityState=hidden for long
+     * periods despite a visible/attached WebView, becoming visible only
+     * after reload. 1216 therefore reverts to the hardware layer for every
+     * provider and focuses on explicit lifecycle resume plus a fresh
+     * WebView instance when entering DeepSeek.
      */
     enum class RenderingLayer { SOFTWARE, HARDWARE }
 
     fun isDeepSeekUrl(url: String?): Boolean =
         parseUrl(url)?.host == "chat.deepseek.com"
 
-    fun renderingLayerForUrl(url: String?): RenderingLayer =
-        if (isDeepSeekUrl(url)) RenderingLayer.SOFTWARE else RenderingLayer.HARDWARE
+    fun renderingLayerForUrl(url: String?): RenderingLayer = RenderingLayer.HARDWARE
 
-    fun deepSeekSoftwareLayerExperimentActive(url: String?, layerType: String): Boolean =
-        isDeepSeekUrl(url) && layerType.equals("SOFTWARE", ignoreCase = true)
+    fun deepSeekSoftwareLayerExperimentActive(url: String?, layerType: String): Boolean = false
+
+    fun rendererPriorityPolicyForUrl(url: String?): String = "IMPORTANT"
+
+    /** DeepSeek sign-in does not need popups; other providers keep OAuth popups. */
+    fun supportMultipleWindowsForUrl(url: String?): Boolean = !isDeepSeekUrl(url)
+
+    fun javaScriptCanOpenWindowsAutomaticallyForUrl(url: String?): Boolean =
+        supportMultipleWindowsForUrl(url)
+
+    enum class WebViewLifecycleAction { RESUME, PAUSE, NONE }
+
+    fun lifecycleAction(eventName: String): WebViewLifecycleAction = when (eventName) {
+        "ON_RESUME" -> WebViewLifecycleAction.RESUME
+        "ON_PAUSE" -> WebViewLifecycleAction.PAUSE
+        else -> WebViewLifecycleAction.NONE
+    }
 
     /**
-     * DeepSeek also avoids the special IMPORTANT renderer policy during the
-     * experiment. The platform-default BOUND policy is used there; other
-     * providers retain IMPORTANT so their existing behavior is unchanged.
+     * Recreate only on provider transitions that change the instance-scoped
+     * DeepSeek policy, or on an explicit DeepSeek retry. Ordinary DeepSeek
+     * navigation/reload and in-page auth redirects away from DeepSeek do not
+     * recreate, avoiding loops and preserving redirect flows.
      */
-    fun rendererPriorityPolicyForUrl(url: String?): String =
-        if (isDeepSeekUrl(url)) "BOUND_DEFAULT" else "IMPORTANT"
+    fun shouldRecreateWebViewForNavigation(
+        currentInstanceIsDeepSeek: Boolean,
+        targetUrl: String?,
+        explicitNavigation: Boolean,
+        explicitRetry: Boolean = false,
+    ): Boolean {
+        val targetIsDeepSeek = isDeepSeekUrl(targetUrl)
+        if (explicitRetry && targetIsDeepSeek) return true
+        if (!currentInstanceIsDeepSeek && targetIsDeepSeek) return true
+        if (explicitNavigation && currentInstanceIsDeepSeek && !targetIsDeepSeek) return true
+        return false
+    }
+
+    fun webContentsDebuggingEnabled(isDebuggable: Boolean): Boolean = isDebuggable
 
     fun screenshotCaptureMethod(
         hasWindow: Boolean,
@@ -71,7 +100,7 @@ internal object CodeBridgeBrowserCompatibility {
     }
 
     /**
-     * Browser-first chrome state. Details/favorites/calibration are overlays
+     * Browser-first chrome state. Details are overlays
      * in COMPACT mode; EXPANDED hides all layout chrome and leaves only a
      * floating status pill, so the WebView receives the full height.
      */
@@ -142,19 +171,12 @@ internal object CodeBridgeBrowserCompatibility {
         popupOpen: Boolean,
         metrics: PageProbeMetrics?,
     ): Boolean = popupOpen || isSensitiveAuthUrl(url) || metrics?.innerHeight == 0
-    // Provider sign-in pages (DeepSeek /sign_in, Claude /login) are real pages:
+    // Provider sign-in pages (DeepSeek /sign_in, auth pages) are real pages:
     // if they stay blank, the diagnostic card must still appear. Only popup /
     // OAuth intermediates and a collapsed viewport suppress it.
 
     fun recoveredInitialUrl(url: String): String =
-        if (isGoogleGsiTransform(url) || parseUrl(url)?.host == "accounts.google.com") {
-            // Ahmed's diagnostic came from Claude; recover to its home instead
-            // of restoring Google's opener-only transform page. DeepSeek's own
-            // /sign_in URL is deliberately preserved.
-            "https://claude.ai/"
-        } else {
-            url
-        }
+        if (isDeepSeekUrl(url)) url else "https://chat.deepseek.com/"
 
     fun browserUserAgent(defaultUserAgent: String): String =
         defaultUserAgent
@@ -195,7 +217,7 @@ internal object CodeBridgeBrowserCompatibility {
             metrics.inViewportVisibleElementCount <= 2 &&
             metrics.inViewportInteractiveCount == 0
         ) return true
-        // Gemini/Claude screenshots showed only a provider header (or a tiny
+        // Provider screenshots showed only a header (or a tiny
         // login card) in a squeezed viewport: some painted elements, almost
         // no text, and no composer/editable field. Treat that header-only
         // shell as blank so diagnostics/retry appear instead of silent white.

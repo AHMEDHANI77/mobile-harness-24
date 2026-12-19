@@ -1,6 +1,5 @@
 package com.jarves.mh.codebridge.browser
 
-import com.jarves.mh.codebridge.settings.CodeBridgeSiteCalibration
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,30 +8,28 @@ import org.json.JSONObject
  * JavaScript interface, so websites cannot call filesystem/Git/terminal APIs.
  */
 object CodeBridgeBrowserScripts {
-    fun health(adapter: CodeBridgeSiteAdapter, calibration: CodeBridgeSiteCalibration): String =
-        script(adapter, calibration, HEALTH_BODY)
+    fun health(adapter: CodeBridgeSiteAdapter): String =
+        script(adapter, HEALTH_BODY)
 
-    fun capture(adapter: CodeBridgeSiteAdapter, calibration: CodeBridgeSiteCalibration): String =
-        script(adapter, calibration, CAPTURE_BODY)
+    fun capture(adapter: CodeBridgeSiteAdapter): String =
+        script(adapter, CAPTURE_BODY)
 
     fun insert(
         adapter: CodeBridgeSiteAdapter,
-        calibration: CodeBridgeSiteCalibration,
         text: String,
     ): String = script(
         adapter,
-        calibration,
         INSERT_BODY.replace("__CB_TEXT__", JSONObject.quote(text)),
     )
 
-    fun send(adapter: CodeBridgeSiteAdapter, calibration: CodeBridgeSiteCalibration): String =
-        script(adapter, calibration, SEND_BODY)
+    fun send(adapter: CodeBridgeSiteAdapter): String =
+        script(adapter, SEND_BODY)
 
     fun verifySubmitted(marker: String): String =
         VERIFY_BODY.replace("__CB_MARKER__", JSONObject.quote(marker))
 
-    fun composerText(adapter: CodeBridgeSiteAdapter, calibration: CodeBridgeSiteCalibration): String =
-        script(adapter, calibration, COMPOSER_TEXT_BODY)
+    fun composerText(adapter: CodeBridgeSiteAdapter): String =
+        script(adapter, COMPOSER_TEXT_BODY)
 
     const val PAGE_PROBE: String = """
         (function() {
@@ -151,12 +148,11 @@ object CodeBridgeBrowserScripts {
 
     private fun script(
         adapter: CodeBridgeSiteAdapter,
-        calibration: CodeBridgeSiteCalibration,
         body: String,
     ): String {
-        val composer = selectors(calibration.composerSelector, adapter.composerSelectors)
-        val send = selectors(calibration.sendSelector, adapter.sendSelectors)
-        val response = selectors(calibration.responseSelector, adapter.responseSelectors)
+        val composer = adapter.composerSelectors
+        val send = adapter.sendSelectors
+        val response = adapter.responseSelectors
         return COMMON
             .replace("__CB_COMPOSER_SELECTORS__", JSONArray(composer).toString())
             .replace("__CB_SEND_SELECTORS__", JSONArray(send).toString())
@@ -165,8 +161,6 @@ object CodeBridgeBrowserScripts {
             .replace("__CB_BODY__", body)
     }
 
-    private fun selectors(calibrated: String, defaults: List<String>): List<String> =
-        listOf(calibrated.trim()).filter { it.isNotBlank() } + defaults
 
     private val COMMON = """
         (function() {

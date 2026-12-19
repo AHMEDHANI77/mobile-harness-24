@@ -43,17 +43,12 @@
     <string name="codebridge_browser_back">رجوع</string>
     <string name="codebridge_browser_forward">تقدم</string>
     <string name="codebridge_browser_reload">تحديث</string>
-    <string name="codebridge_browser_favorite">مفضلة</string>
-    <string name="codebridge_browser_unfavorite">إلغاء المفضلة</string>
-    <string name="codebridge_browser_calibrate">معايرة</string>
     <string name="codebridge_browser_address">عنوان الموقع</string>
     <string name="codebridge_browser_go">فتح</string>
     <string name="codebridge_browser_refresh_context">تحديث السياق</string>
     <string name="codebridge_browser_insert_context">إدخال السياق</string>
     <string name="codebridge_browser_send_context">إدخال وإرسال</string>
     <string name="codebridge_browser_clear_site">تسجيل خروج / مسح بيانات الموقع</string>
-    <string name="codebridge_browser_save_calibration">حفظ المعايرة</string>
-    <string name="codebridge_browser_calibration_help">محددات CSS اختيارية لهذا الموقع بالضبط. الأتمتة بتقف لو النتائج ملتبسة.</string>
     <string name="codebridge_browser_blank_title">الصفحة ما ظهرتش</string>
     <string name="codebridge_browser_blank_help">الموقع خلص تحميل لكنه رجع صفحة فاضية. جرّب تاني، أو امسح بيانات الموقع ده بس، أو افتحه في متصفح خارجي.</string>
     <string name="codebridge_browser_console_error">خطأ من الصفحة: %1$s</string>

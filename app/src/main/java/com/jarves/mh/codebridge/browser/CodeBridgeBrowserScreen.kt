@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -78,6 +79,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jarves.mh.R
 import com.jarves.mh.codebridge.context.ContextDeliveryKey
 import com.jarves.mh.codebridge.context.ContextDeliveryLedger
@@ -85,7 +89,6 @@ import com.jarves.mh.codebridge.context.ProjectContextIndex
 import com.jarves.mh.codebridge.context.ProjectContextSnapshot
 import com.jarves.mh.codebridge.settings.CodeBridgeSettings
 import com.jarves.mh.codebridge.settings.CodeBridgeSettingsStore
-import com.jarves.mh.codebridge.settings.CodeBridgeSiteCalibration
 import com.jarves.mh.codebridge.settings.normalizeWebUrl
 import com.jarves.mh.codebridge.settings.originOf
 import java.io.File
@@ -129,12 +132,17 @@ fun CodeBridgeBrowserScreen(
     var status by remember(projectId) { mutableStateOf<String?>(null) }
     var snapshot by remember(projectId) { mutableStateOf<ProjectContextSnapshot?>(null) }
     var nonce by remember(projectId) { mutableStateOf<String?>(null) }
-    var calibration by remember(projectId) { mutableStateOf(CodeBridgeSiteCalibration()) }
-    var showCalibration by remember(projectId) { mutableStateOf(false) }
     var autoAttemptKey by remember(projectId) { mutableStateOf<String?>(null) }
     var deliveredKey by remember(projectId) { mutableStateOf<String?>(null) }
     var webView by remember(projectId) { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember(projectId) { mutableStateOf(0) }
+    var pendingInitialUrl by remember(projectId) { mutableStateOf(recoveredInitialUrl) }
+    var webViewInstanceIsDeepSeek by remember(projectId) {
+        mutableStateOf(CodeBridgeBrowserCompatibility.isDeepSeekUrl(recoveredInitialUrl))
+    }
+    var providerTransitionCount by remember(projectId) { mutableStateOf(0) }
+    var lifecycleResumed by remember(projectId) { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var pageError by remember(projectId) { mutableStateOf<String?>(null) }
     var blankPage by remember(projectId) { mutableStateOf(false) }
     var blankProbeCount by remember(projectId) { mutableStateOf(0) }
@@ -246,7 +254,7 @@ fun CodeBridgeBrowserScreen(
 
     val adapter = CodeBridgeAdapterRegistry.forUrl(currentUrl)
     val origin = originOf(currentUrl)
-    val trusted = CodeBridgeAdapterRegistry.isTrustedForAutomation(currentUrl, calibration)
+    val trusted = CodeBridgeAdapterRegistry.isTrustedForAutomation(currentUrl)
     val ledger = remember(projectId) { ContextDeliveryLedger(context.filesDir, projectId) }
 
     fun persistLastUrl(url: String) {
@@ -254,6 +262,44 @@ fun CodeBridgeBrowserScreen(
         val normalized = normalizeWebUrl(url) ?: return
         if (settings.lastUrl != normalized) {
             onSettingsChanged(settings.copy(lastUrl = normalized))
+        }
+    }
+
+    fun resumeWebViews() {
+        webView?.onResume()
+        popupWebView?.onResume()
+        // resumeTimers is process-global in Android WebView; resuming is safe
+        // and counters any earlier global pause. We deliberately never call
+        // pauseTimers(), which would freeze every WebView in the app.
+        webView?.resumeTimers()
+    }
+
+    fun pauseWebViews() {
+        popupWebView?.onPause()
+        webView?.onPause()
+    }
+
+    fun navigateTo(url: String, explicitRetry: Boolean = false) {
+        val recreate = CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+            currentInstanceIsDeepSeek = webViewInstanceIsDeepSeek,
+            targetUrl = url,
+            explicitNavigation = true,
+            explicitRetry = explicitRetry,
+        )
+        address = url
+        currentUrl = url
+        pendingInitialUrl = url
+        persistLastUrl(url)
+        if (recreate || webView == null) {
+            providerTransitionCount += 1
+            blankPage = false
+            blankProbeCount = 0
+            pageFinishedAt = 0L
+            pageError = null
+            webViewGeneration += 1
+        } else {
+            webView?.loadUrl(url)
+            if (lifecycleResumed) resumeWebViews()
         }
     }
 
@@ -320,7 +366,7 @@ fun CodeBridgeBrowserScreen(
             renderingExperiment = if (
                 CodeBridgeBrowserCompatibility.isDeepSeekUrl(view.url ?: currentUrl)
             ) {
-                "DEEPSEEK_SOFTWARE_LAYER"
+                "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW"
             } else {
                 "NONE"
             },
@@ -338,6 +384,14 @@ fun CodeBridgeBrowserScreen(
                 CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(
                     view.url ?: currentUrl,
                 ),
+            supportMultipleWindows = view.settings.supportMultipleWindows(),
+            javaScriptCanOpenWindowsAutomatically =
+                view.settings.javaScriptCanOpenWindowsAutomatically,
+            lifecycleResumed = lifecycleResumed,
+            webViewGeneration = webViewGeneration,
+            providerTransitionCount = providerTransitionCount,
+            freshDeepSeekInstance = webViewInstanceIsDeepSeek &&
+                CodeBridgeBrowserCompatibility.isDeepSeekUrl(view.url ?: currentUrl),
             url = BrowserDiagnostics.sanitizeUrl(view.url ?: currentUrl),
             title = BrowserDiagnostics.sanitizeText(view.title ?: pageTitle, 140),
             userAgent = BrowserDiagnostics.sanitizeUserAgent(view.settings.userAgentString),
@@ -353,7 +407,7 @@ fun CodeBridgeBrowserScreen(
             diagnosticStatus = "WebView is not available yet."
             return null
         }
-        val healthJson = evaluate(CodeBridgeBrowserScripts.health(adapter, calibration))
+        val healthJson = evaluate(CodeBridgeBrowserScripts.health(adapter))
         if (healthJson != null) {
             health = CodeBridgeAdapterRegistry.evaluateHealth(
                 adapter = adapter,
@@ -364,10 +418,9 @@ fun CodeBridgeBrowserScreen(
                 responseCount = healthJson.optInt("responseCount"),
                 generating = healthJson.optBoolean("generating"),
                 loginLikely = healthJson.optBoolean("loginLikely"),
-                calibrated = calibration.isConfigured,
             )
         }
-        val diagnosticJson = evaluate(BrowserDiagnosticScript.script(adapter, calibration))
+        val diagnosticJson = evaluate(BrowserDiagnosticScript.script(adapter))
         val appVersion = runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             "${info.versionName ?: "unknown"} (${info.longVersionCode})"
@@ -382,7 +435,7 @@ fun CodeBridgeBrowserScreen(
             popupWebView != null -> "POPUP_OPEN"
             diagnosticPopupState == "CLOSED" && !login &&
                 CodeBridgeAdapterRegistry.forUrl(currentUrl) == adapter &&
-                adapter.id != "generic" -> "COMPLETED_OBSERVABLE"
+                adapter.id == "deepseek" -> "COMPLETED_OBSERVABLE"
             diagnosticPopupEvents.isNotEmpty() -> "UNKNOWN_OR_NOT_COMPLETED"
             else -> "NOT_ATTEMPTED_OR_UNKNOWN"
         }
@@ -619,7 +672,7 @@ fun CodeBridgeBrowserScreen(
         // only reveal/enable Send once the composer contains text.
         val currentHealth = health
         if (!trusted || currentHealth == null) {
-            status = "Automation is disabled for this origin. Calibrate it first."
+            status = "CodeBridge browser supports DeepSeek only."
             return false
         }
         if (currentHealth.composerCount != 1 || currentHealth.loginLikely) {
@@ -651,14 +704,13 @@ fun CodeBridgeBrowserScreen(
             return true
         }
         val inserted = evaluate(
-            CodeBridgeBrowserScripts.insert(adapter, calibration, built.contextText),
+            CodeBridgeBrowserScripts.insert(adapter, built.contextText),
         )
         if (inserted?.optBoolean("ok") != true) {
             status = "Composer changed or became ambiguous; context was not inserted."
             return false
         }
         showBrowserDetails = false
-        showCalibration = false
         if (!send) {
             status = "Context inserted. Review it, then send manually."
             return true
@@ -676,7 +728,7 @@ fun CodeBridgeBrowserScreen(
                 "Review and send manually. / تم إدخال السياق، لكن زر الإرسال غير ظاهر أو غير مفعّل بشكل مؤكد؛ راجعه وأرسل يدويًا."
             return false
         }
-        val sent = evaluate(CodeBridgeBrowserScripts.send(adapter, calibration))
+        val sent = evaluate(CodeBridgeBrowserScripts.send(adapter))
         if (sent?.optBoolean("ok") != true) {
             status = "Context inserted, but the send button became ambiguous. Send manually."
             return false
@@ -689,7 +741,7 @@ fun CodeBridgeBrowserScreen(
             val marker = evaluate(
                 CodeBridgeBrowserScripts.verifySubmitted("Project context version: ${built.version}"),
             )
-            val composer = evaluate(CodeBridgeBrowserScripts.composerText(adapter, calibration))
+            val composer = evaluate(CodeBridgeBrowserScripts.composerText(adapter))
             val composerText = composer?.optString("text").orEmpty()
             if (marker?.optBoolean("found") == true &&
                 !composerText.contains("Project context version: ${built.version}")
@@ -715,7 +767,6 @@ fun CodeBridgeBrowserScreen(
     }
 
     LaunchedEffect(projectId, origin) {
-        calibration = origin?.let(store::calibration) ?: CodeBridgeSiteCalibration()
         nonce = origin?.let { store.activeNonce(projectId, it) }
         snapshot = null
         autoAttemptKey = null
@@ -733,7 +784,7 @@ fun CodeBridgeBrowserScreen(
         }
     }
 
-    LaunchedEffect(webView, currentUrl, calibration, snapshot?.version, settings.autoSendContext, nonce) {
+    LaunchedEffect(webView, currentUrl, snapshot?.version, settings.autoSendContext, nonce) {
         val view = webView ?: return@LaunchedEffect
         val captureEngine = CodeBridgeCaptureEngine(nonce)
         while (true) {
@@ -806,7 +857,7 @@ fun CodeBridgeBrowserScreen(
             ) {
                 runDiagnostics("BOUNDED_PERIODIC_CHECK")
             }
-            val healthJson = evaluate(CodeBridgeBrowserScripts.health(adapter, calibration))
+            val healthJson = evaluate(CodeBridgeBrowserScripts.health(adapter))
             if (healthJson != null) {
                 val updated = CodeBridgeAdapterRegistry.evaluateHealth(
                     adapter = adapter,
@@ -817,7 +868,6 @@ fun CodeBridgeBrowserScreen(
                     responseCount = healthJson.optInt("responseCount"),
                     generating = healthJson.optBoolean("generating"),
                     loginLikely = healthJson.optBoolean("loginLikely"),
-                    calibrated = calibration.isConfigured,
                 )
                 health = updated
                 val built = snapshot
@@ -837,7 +887,7 @@ fun CodeBridgeBrowserScreen(
                 }
             }
             if (trusted && nonce != null && diagnosticSnapshot?.captureAllowed == true) {
-                val captureJson = evaluate(CodeBridgeBrowserScripts.capture(adapter, calibration))
+                val captureJson = evaluate(CodeBridgeBrowserScripts.capture(adapter))
                 if (captureJson != null) {
                     val result = captureEngine.observe(
                         CaptureObservation(
@@ -862,9 +912,32 @@ fun CodeBridgeBrowserScreen(
         }
     }
 
+    DisposableEffect(lifecycleOwner, webView, popupWebView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (CodeBridgeBrowserCompatibility.lifecycleAction(event.name)) {
+                CodeBridgeBrowserCompatibility.WebViewLifecycleAction.RESUME -> {
+                    lifecycleResumed = true
+                    resumeWebViews()
+                }
+                CodeBridgeBrowserCompatibility.WebViewLifecycleAction.PAUSE -> {
+                    lifecycleResumed = false
+                    pauseWebViews()
+                }
+                CodeBridgeBrowserCompatibility.WebViewLifecycleAction.NONE -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            lifecycleResumed = true
+            resumeWebViews()
+        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(projectId) {
         onDispose {
             CookieManager.getInstance().flush()
+            pauseWebViews()
             popupWebView?.stopLoading()
             popupWebView?.destroy()
             popupWebView = null
@@ -915,13 +988,11 @@ fun CodeBridgeBrowserScreen(
                 Button(
                     onClick = {
                         val url = normalizeWebUrl(address)
-                        if (url == null) {
-                            status = "Enter a valid http(s) address."
+                        if (url == null || !CodeBridgeBrowserCompatibility.isDeepSeekUrl(url)) {
+                            status = "CodeBridge browser supports DeepSeek only. / متصفح CodeBridge يدعم DeepSeek فقط."
                         } else {
-                            address = url
                             showBrowserDetails = false
-                            persistLastUrl(url)
-                            webView?.loadUrl(url)
+                            navigateTo(url)
                         }
                     },
                     modifier = Modifier.height(40.dp),
@@ -1021,7 +1092,7 @@ fun CodeBridgeBrowserScreen(
                     factory = { viewContext ->
                         createCodeBridgeWebView(
                             context = viewContext,
-                            initialUrl = currentUrl.ifBlank { recoveredInitialUrl },
+                            initialUrl = pendingInitialUrl.ifBlank { currentUrl.ifBlank { recoveredInitialUrl } },
                             onUrlChanged = { url ->
                                 currentUrl = url
                                 address = url
@@ -1077,6 +1148,22 @@ fun CodeBridgeBrowserScreen(
                                 webViewGeneration += 1
                             },
                             onStatus = { status = it },
+                            onMainFrameNavigationRequest = { url ->
+                                val recreate =
+                                    CodeBridgeBrowserCompatibility.shouldRecreateWebViewForNavigation(
+                                        currentInstanceIsDeepSeek = webViewInstanceIsDeepSeek,
+                                        targetUrl = url,
+                                        explicitNavigation = false,
+                                    )
+                                if (recreate) {
+                                    // Post so the old WebView is not destroyed
+                                    // inside its own navigation callback.
+                                    webView?.post { navigateTo(url) }
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                         onPopupCreated = { popup ->
                             if (popupWebView != null) closePopup()
                             popupWebView = popup
@@ -1111,9 +1198,28 @@ fun CodeBridgeBrowserScreen(
                                         status = "File picker could not be opened."
                                     }
                             },
-                        ).also { webView = it }
+                        ).also {
+                            webView = it
+                            webViewInstanceIsDeepSeek =
+                                CodeBridgeBrowserCompatibility.isDeepSeekUrl(
+                                    pendingInitialUrl,
+                                )
+                            if (lifecycleResumed) {
+                                it.onResume()
+                                it.resumeTimers()
+                            }
+                        }
                     },
-                    update = { view -> if (webView !== view) webView = view },
+                    update = { view ->
+                        if (webView !== view) webView = view
+                        if (lifecycleResumed) view.onResume()
+                    },
+                    onRelease = { view ->
+                        if (webView === view) webView = null
+                        view.stopLoading()
+                        view.onPause()
+                        view.destroy()
+                    },
                 )
             }
             if (browserExpanded) {
@@ -1180,49 +1286,10 @@ fun CodeBridgeBrowserScreen(
                         status?.let {
                             Text(it, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
-                        if (settings.favoriteUrls.isNotEmpty()) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                settings.favoriteUrls.forEach { favorite ->
-                                    OutlinedButton(onClick = {
-                                        address = favorite
-                                        showBrowserDetails = false
-                                        persistLastUrl(favorite)
-                                        webView?.loadUrl(favorite)
-                                    }) {
-                                        Text(Uri.parse(favorite).host ?: favorite, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            OutlinedButton(onClick = {
-                                val url = normalizeWebUrl(currentUrl) ?: return@OutlinedButton
-                                val favorites = if (url in settings.favoriteUrls) {
-                                    settings.favoriteUrls - url
-                                } else {
-                                    (settings.favoriteUrls + url).distinct()
-                                }
-                                onSettingsChanged(settings.copy(favoriteUrls = favorites))
-                            }) {
-                                Text(
-                                    stringResource(
-                                        if (currentUrl in settings.favoriteUrls) {
-                                            R.string.codebridge_browser_unfavorite
-                                        } else {
-                                            R.string.codebridge_browser_favorite
-                                        },
-                                    ),
-                                )
-                            }
-                            OutlinedButton(onClick = { showCalibration = !showCalibration }) {
-                                Text(stringResource(R.string.codebridge_browser_calibrate))
-                            }
                             OutlinedButton(onClick = { scope.launch { refreshContext() } }) {
                                 Text(stringResource(R.string.codebridge_browser_refresh_context))
                             }
@@ -1244,22 +1311,6 @@ fun CodeBridgeBrowserScreen(
                             OutlinedButton(onClick = {
                                 scope.launch { clearCurrentSiteDataAndReload() }
                             }) { Text(stringResource(R.string.codebridge_browser_clear_site)) }
-                        }
-                        if (showCalibration) {
-                            CalibrationFields(
-                                calibration = calibration,
-                                onChange = { calibration = it },
-                                onSave = {
-                                    val currentOrigin = origin
-                                    if (currentOrigin == null) {
-                                        status = "Open a valid website before calibrating."
-                                    } else {
-                                        store.saveCalibration(currentOrigin, calibration)
-                                        status = "Calibration saved for $currentOrigin. " +
-                                            "Health will re-check automatically."
-                                    }
-                                },
-                            )
                         }
                     }
                 }
@@ -1311,8 +1362,12 @@ fun CodeBridgeBrowserScreen(
                                 blankPage = false
                                 blankProbeCount = 0
                                 pageFinishedAt = 0L
-                                webView?.settings?.cacheMode = WebSettings.LOAD_NO_CACHE
-                                webView?.reload()
+                                if (CodeBridgeBrowserCompatibility.isDeepSeekUrl(currentUrl)) {
+                                    navigateTo(currentUrl, explicitRetry = true)
+                                } else {
+                                    webView?.settings?.cacheMode = WebSettings.LOAD_NO_CACHE
+                                    webView?.reload()
+                                }
                             }) { Text(stringResource(R.string.codebridge_browser_retry)) }
                             OutlinedButton(onClick = {
                                 scope.launch { clearCurrentSiteDataAndReload() }
@@ -1412,39 +1467,6 @@ fun CodeBridgeBrowserScreen(
     }
 }
 
-@Composable
-private fun CalibrationFields(
-    calibration: CodeBridgeSiteCalibration,
-    onChange: (CodeBridgeSiteCalibration) -> Unit,
-    onSave: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.codebridge_browser_calibration_help), fontSize = 12.sp)
-        OutlinedTextField(
-            value = calibration.composerSelector,
-            onValueChange = { onChange(calibration.copy(composerSelector = it)) },
-            label = { Text("Composer CSS selector") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        OutlinedTextField(
-            value = calibration.sendSelector,
-            onValueChange = { onChange(calibration.copy(sendSelector = it)) },
-            label = { Text("Send CSS selector") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        OutlinedTextField(
-            value = calibration.responseSelector,
-            onValueChange = { onChange(calibration.copy(responseSelector = it)) },
-            label = { Text("Response CSS selector") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        Button(onClick = onSave) { Text(stringResource(R.string.codebridge_browser_save_calibration)) }
-    }
-}
-
 @SuppressLint("SetJavaScriptEnabled")
 private fun createCodeBridgeWebView(
     context: android.content.Context,
@@ -1461,6 +1483,7 @@ private fun createCodeBridgeWebView(
     onPopupEvent: (String, String, String) -> Unit,
     onRendererGone: () -> Unit,
     onStatus: (String) -> Unit,
+    onMainFrameNavigationRequest: (String) -> Boolean,
     onPopupCreated: (WebView) -> Unit,
     onPopupChanged: (String, String) -> Unit,
     onPopupClosed: () -> Unit,
@@ -1525,6 +1548,11 @@ private fun createCodeBridgeWebView(
         )
     }
     CookieManager.getInstance().setAcceptCookie(true)
+    WebView.setWebContentsDebuggingEnabled(
+        CodeBridgeBrowserCompatibility.webContentsDebuggingEnabled(
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+        ),
+    )
     onRendererStatus("HEALTHY")
     return WebView(context).apply {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -1562,10 +1590,9 @@ private fun createCodeBridgeWebView(
         }
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         setBackgroundColor(Color.WHITE)
-        // 1215 experiment: DeepSeek gets a software layer and the default
-        // BOUND renderer policy; all other providers keep hardware +
-        // IMPORTANT. Applying before loadUrl avoids a first-paint toggle
-        // when DeepSeek is the restored/initial site.
+        // 1216: hardware layer + IMPORTANT renderer priority for every
+        // provider. DeepSeek additionally gets a fresh instance, explicit
+        // lifecycle resume, and multiple windows disabled at creation.
         appliedMainRenderingPolicy = applyCodeBridgeRenderingPolicy(
             this,
             initialUrl,
@@ -1586,8 +1613,11 @@ private fun createCodeBridgeWebView(
         // into this main WebView breaks Google Identity Services with
         // "window.opener is null" on accounts.google.com/gsi/transform.
         // No JS bridge is exposed to either window.
-        settings.setSupportMultipleWindows(true)
-        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.setSupportMultipleWindows(
+            CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(initialUrl),
+        )
+        settings.javaScriptCanOpenWindowsAutomatically =
+            CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(initialUrl)
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
@@ -1597,6 +1627,12 @@ private fun createCodeBridgeWebView(
                         uri.toString(),
                         appliedMainRenderingPolicy,
                     )
+                }
+                if (request.isForMainFrame &&
+                    (uri.scheme == "https" || uri.scheme == "http") &&
+                    onMainFrameNavigationRequest(uri.toString())
+                ) {
+                    return true
                 }
                 if (request.isForMainFrame &&
                     CodeBridgeBrowserCompatibility.mainFrameNavigation(uri.toString()) ==
@@ -1654,6 +1690,8 @@ private fun createCodeBridgeWebView(
                     // native surface to repaint; never restyle the form.
                     view.requestLayout()
                     view.invalidate()
+                    view.onResume()
+                    view.resumeTimers()
                 }
                 CookieManager.getInstance().flush()
             }
@@ -1791,7 +1829,7 @@ private fun createCodeBridgeWebView(
                     return false
                 }
                 val popup = WebView(context)
-                var appliedPopupRenderingPolicy = "HARDWARE:IMPORTANT"
+                var appliedPopupRenderingPolicy = ""
                 onPopupEvent("POPUP_CHILD_CREATED", view.url.orEmpty(), "")
                 configureAuthPopup(popup, context, view.settings.userAgentString)
                 popup.webViewClient = object : WebViewClient() {
@@ -2030,10 +2068,9 @@ private fun createCodeBridgeWebView(
 }
 
 /**
- * Applies the host-scoped rendering policy once per actual policy change.
- * DeepSeek: SOFTWARE layer + platform-default BOUND renderer priority.
- * Other providers: HARDWARE layer + IMPORTANT renderer priority, exactly
- * as before 1215. Returns the applied policy key for callback state.
+ * Applies the host-scoped browser policy once per actual policy change.
+ * Every provider uses the hardware layer and IMPORTANT renderer priority.
+ * DeepSeek disables multiple windows; other providers keep OAuth popups.
  */
 private fun applyCodeBridgeRenderingPolicy(
     view: WebView,
@@ -2042,23 +2079,19 @@ private fun applyCodeBridgeRenderingPolicy(
 ): String {
     val layer = CodeBridgeBrowserCompatibility.renderingLayerForUrl(url)
     val priority = CodeBridgeBrowserCompatibility.rendererPriorityPolicyForUrl(url)
-    val policyKey = "${layer.name}:$priority"
-    val desiredLayerType = when (layer) {
-        CodeBridgeBrowserCompatibility.RenderingLayer.SOFTWARE -> View.LAYER_TYPE_SOFTWARE
-        CodeBridgeBrowserCompatibility.RenderingLayer.HARDWARE -> View.LAYER_TYPE_HARDWARE
-    }
-    if (policyKey == currentPolicyKey && view.layerType == desiredLayerType) {
+    val multipleWindows = CodeBridgeBrowserCompatibility.supportMultipleWindowsForUrl(url)
+    val policyKey = "${layer.name}:$priority:multipleWindows=$multipleWindows"
+    val desiredLayerType = View.LAYER_TYPE_HARDWARE
+    if (policyKey == currentPolicyKey && view.layerType == desiredLayerType &&
+        view.settings.supportMultipleWindows() == multipleWindows
+    ) {
         return policyKey
     }
     view.setLayerType(desiredLayerType, null)
-    view.setRendererPriorityPolicy(
-        if (priority == "IMPORTANT") {
-            WebView.RENDERER_PRIORITY_IMPORTANT
-        } else {
-            WebView.RENDERER_PRIORITY_BOUND
-        },
-        true,
-    )
+    view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+    view.settings.setSupportMultipleWindows(multipleWindows)
+    view.settings.javaScriptCanOpenWindowsAutomatically =
+        CodeBridgeBrowserCompatibility.javaScriptCanOpenWindowsAutomaticallyForUrl(url)
     view.requestLayout()
     view.invalidate()
     return policyKey

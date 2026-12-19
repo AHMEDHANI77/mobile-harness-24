@@ -119,7 +119,12 @@ fun BrowserDiagnosticsDashboard(
                         "${snapshot.nativeWebView.layerType} · " +
                             "${snapshot.nativeWebView.renderingExperiment} · " +
                             "DeepSeek software=${snapshot.nativeWebView.deepSeekSoftwareLayerActive} · " +
-                            "priority=${snapshot.nativeWebView.rendererPriorityPolicy}",
+                            "priority=${snapshot.nativeWebView.rendererPriorityPolicy} · " +
+                            "multipleWindows=${snapshot.nativeWebView.supportMultipleWindows} · " +
+                            "lifecycleResumed=${snapshot.nativeWebView.lifecycleResumed} · " +
+                            "generation=${snapshot.nativeWebView.webViewGeneration} · " +
+                            "transitions=${snapshot.nativeWebView.providerTransitionCount} · " +
+                            "freshDeepSeek=${snapshot.nativeWebView.freshDeepSeekInstance}",
                     )
                     DiagnosticLine(
                         "Focus",

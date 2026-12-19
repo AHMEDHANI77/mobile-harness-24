@@ -43,8 +43,8 @@ class CodeBridgeContextTest {
             val ledger = ContextDeliveryLedger(store, "project-1")
             val key = ContextDeliveryKey(
                 projectId = "project-1",
-                origin = "https://chatgpt.com",
-                conversationId = "https://chatgpt.com/c/abc",
+                origin = "https://chat.deepseek.com",
+                conversationId = "https://chat.deepseek.com/c/abc",
                 contextVersion = "version1",
             )
             assertFalse(ledger.wasDelivered(key))

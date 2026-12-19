@@ -1,6 +1,5 @@
 package com.jarves.mh.codebridge.browser
 
-import com.jarves.mh.codebridge.settings.CodeBridgeSiteCalibration
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -10,11 +9,16 @@ import org.junit.Test
 
 class BrowserDiagnosticsTest {
     private fun native(
-        url: String = "https://chatgpt.com/c/abc123456",
+        url: String = "https://chat.deepseek.com/a/chat/s/abc123456",
         layerType: String = "HARDWARE",
         renderingExperiment: String = "NONE",
         deepSeekSoftwareLayerActive: Boolean = false,
         rendererPriorityPolicy: String = "IMPORTANT",
+        supportMultipleWindows: Boolean = false,
+        lifecycleResumed: Boolean = true,
+        webViewGeneration: Int = 3,
+        providerTransitionCount: Int = 2,
+        freshDeepSeekInstance: Boolean = true,
     ) =
         DiagnosticNativeWebView(
             widthPx = 1080,
@@ -32,8 +36,14 @@ class BrowserDiagnosticsTest {
             renderingExperiment = renderingExperiment,
             deepSeekSoftwareLayerActive = deepSeekSoftwareLayerActive,
             rendererPriorityPolicy = rendererPriorityPolicy,
+            supportMultipleWindows = supportMultipleWindows,
+            javaScriptCanOpenWindowsAutomatically = supportMultipleWindows,
+            lifecycleResumed = lifecycleResumed,
+            webViewGeneration = webViewGeneration,
+            providerTransitionCount = providerTransitionCount,
+            freshDeepSeekInstance = freshDeepSeekInstance,
             url = BrowserDiagnostics.sanitizeUrl(url),
-            title = "ChatGPT",
+            title = "DeepSeek",
             userAgent = "Android 14 · Chrome/138 · Mobile",
             loadingProgress = 100,
             loading = false,
@@ -98,7 +108,7 @@ class BrowserDiagnosticsTest {
             .put("bodyClientHeight", bodyClientHeight)
             .put("readyState", "complete")
             .put("visibilityState", "visible")
-            .put("url", "https://chatgpt.com/c/abc123456")
+            .put("url", "https://chat.deepseek.com/a/chat/s/abc123456")
             .put("domElementCount", if (blank) 3 else 200)
             .put("visibleElementCount", if (blank) 1 else 100)
             .put(
@@ -150,7 +160,7 @@ class BrowserDiagnosticsTest {
 
     private fun evaluate(
         json: JSONObject?,
-        url: String = "https://chatgpt.com/c/abc123456",
+        url: String = "https://chat.deepseek.com/a/chat/s/abc123456",
         nativeOverride: DiagnosticNativeWebView? = null,
     ): BrowserDiagnosticSnapshot {
         val adapter = CodeBridgeAdapterRegistry.forUrl(url)
@@ -163,7 +173,6 @@ class BrowserDiagnosticsTest {
             responseCount = 1,
             generating = false,
             loginLikely = json?.optBoolean("loginDetected") ?: false,
-            calibrated = false,
         )
         return BrowserDiagnostics.evaluate(
             sessionId = "session-1",
@@ -257,7 +266,7 @@ class BrowserDiagnosticsTest {
     @Test
     fun urlsAndTextAreRedacted() {
         val sanitized = BrowserDiagnostics.sanitizeUrl(
-            "https://claude.ai/auth/callback?code=secret123&next=/chat/abc#token=secret",
+            "https://noSend.ai/auth/callback?code=secret123&next=/chat/abc#token=secret",
         )
         assertFalse(sanitized.contains("secret123"))
         assertFalse(sanitized.contains("#"))
@@ -307,37 +316,46 @@ class BrowserDiagnosticsTest {
     }
 
     @Test
-    fun deepSeekSoftwareLayerAndFocusEvidenceAreReported() {
+    fun deepSeekLifecycleAndFocusEvidenceAreReported() {
         val url = "https://chat.deepseek.com/sign_in"
         val snapshot = evaluate(
             diagnosticJson(login = true),
             url = url,
             nativeOverride = native(
                 url = url,
-                layerType = "SOFTWARE",
-                renderingExperiment = "DEEPSEEK_SOFTWARE_LAYER",
-                deepSeekSoftwareLayerActive = true,
-                rendererPriorityPolicy = "BOUND_DEFAULT",
+                layerType = "HARDWARE",
+                renderingExperiment = "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW",
+                deepSeekSoftwareLayerActive = false,
+                rendererPriorityPolicy = "IMPORTANT",
+                supportMultipleWindows = false,
+                lifecycleResumed = true,
+                webViewGeneration = 4,
+                providerTransitionCount = 1,
+                freshDeepSeekInstance = true,
             ),
         )
-        val json = snapshot.toJson()
-        val nativeJson = json.getJSONObject("nativeWebView")
-        assertEquals("SOFTWARE", nativeJson.getString("layerType"))
+        val nativeJson = snapshot.toJson().getJSONObject("nativeWebView")
+        assertEquals("HARDWARE", nativeJson.getString("layerType"))
         assertEquals(
-            "DEEPSEEK_SOFTWARE_LAYER",
+            "DEEPSEEK_LIFECYCLE_FRESH_WEBVIEW",
             nativeJson.getString("renderingExperiment"),
         )
-        assertTrue(nativeJson.getBoolean("deepSeekSoftwareLayerActive"))
-        assertEquals("BOUND_DEFAULT", nativeJson.getString("rendererPriorityPolicy"))
-        assertTrue(snapshot.summary().contains("DeepSeek software active=true"))
+        assertFalse(nativeJson.getBoolean("deepSeekSoftwareLayerActive"))
+        assertEquals("IMPORTANT", nativeJson.getString("rendererPriorityPolicy"))
+        assertFalse(nativeJson.getBoolean("supportMultipleWindows"))
+        assertTrue(nativeJson.getBoolean("lifecycleResumed"))
+        assertEquals(4, nativeJson.getInt("webViewGeneration"))
+        assertEquals(1, nativeJson.getInt("providerTransitionCount"))
+        assertTrue(nativeJson.getBoolean("freshDeepSeekInstance"))
+        assertTrue(snapshot.summary().contains("lifecycleResumed=true"))
         assertTrue(snapshot.summary().contains("documentHasFocus=true"))
     }
 
     @Test
     fun diagnosticScriptIsReadOnlyAndUsesExistingSelectors() {
-        val adapter = CodeBridgeAdapterRegistry.forUrl("https://gemini.google.com/app")
-        val script = BrowserDiagnosticScript.script(adapter, CodeBridgeSiteCalibration())
-        assertTrue(script.contains("ql-editor"))
+        val adapter = CodeBridgeAdapterRegistry.forUrl("https://chat.deepseek.com/")
+        val script = BrowserDiagnosticScript.script(adapter)
+        assertTrue(script.contains("message deepseek"))
         assertTrue(script.contains("elementFromPoint"))
         assertTrue(script.contains("document.hasFocus()"))
         assertTrue(script.contains("document.activeElement"))
@@ -409,14 +427,14 @@ class BrowserDiagnosticsTest {
             coversComposer = false,
             coversAuthControl = coversAuth,
         )
-        val perplexity = overlay(
+        val transparent = overlay(
             "div",
             "fixed inset-0 bg-transparent pointer-events-auto",
             "auto",
         )
-        assertEquals("TRANSPARENT_TOUCH_BLOCKER", perplexity.classification)
-        assertTrue(perplexity.blocking)
-        assertTrue(perplexity.guidance.contains("يدويًا"))
+        assertEquals("TRANSPARENT_TOUCH_BLOCKER", transparent.classification)
+        assertTrue(transparent.blocking)
+        assertTrue(transparent.guidance.contains("يدويًا"))
 
         val promo = overlay(
             "div",
@@ -426,20 +444,18 @@ class BrowserDiagnosticsTest {
         assertEquals("NON_BLOCKING_OVERLAY", promo.classification)
         assertFalse(promo.blocking)
 
-        val chatGptLayout = overlay("main", "x158lel9 x78zum5", "auto")
-        assertEquals("LAYOUT_CONTAINER", chatGptLayout.classification)
-        assertFalse(chatGptLayout.blocking)
+        val layout = overlay("main", "x158lel9 x78zum5", "auto")
+        assertEquals("LAYOUT_CONTAINER", layout.classification)
+        assertFalse(layout.blocking)
 
         val auth = overlay("span", "xixxii4", "none", coversAuth = true)
         assertEquals("NON_BLOCKING_OVERLAY", auth.classification)
         assertFalse(auth.blocking)
 
-        // Gemini 1212 evidence: a large Angular shell with
-        // pointer-events:none was classified AUTH_OR_LOGIN and blocked a
-        // visible composer even though it cannot intercept touches.
-        val geminiShell = overlay("div", "ng-star-inserted", "none", coversAuth = true)
-        assertEquals("NON_BLOCKING_OVERLAY", geminiShell.classification)
-        assertFalse(geminiShell.blocking)
+        // A large shell with pointer-events:none cannot intercept touches.
+        val shell = overlay("div", "ng-star-inserted", "none", coversAuth = true)
+        assertEquals("NON_BLOCKING_OVERLAY", shell.classification)
+        assertFalse(shell.blocking)
 
         val blockingAuth = overlay("div", "mobile-auth-dialog sign in", "auto", coversAuth = true)
         assertEquals("AUTH_OR_LOGIN", blockingAuth.classification)
@@ -480,27 +496,27 @@ class BrowserDiagnosticsTest {
 
     @Test
     fun manualReadinessDoesNotRequireConversationIdOrVisibleSendBeforeInsertion() {
-        val grok = evaluate(diagnosticJson(), url = "https://grok.com/")
-        assertEquals(DiagnosticPageHealth.HEALTHY, grok.pageHealth)
-        assertEquals(DiagnosticAdapterHealth.HEALTHY, grok.adapter.health)
-        assertEquals(AdapterConfidence.MEDIUM, grok.adapter.confidence)
+        val deepSeek = evaluate(diagnosticJson(), url = "https://chat.deepseek.com/")
+        assertEquals(DiagnosticPageHealth.HEALTHY, deepSeek.pageHealth)
+        assertEquals(DiagnosticAdapterHealth.HEALTHY, deepSeek.adapter.health)
+        assertEquals(AdapterConfidence.MEDIUM, deepSeek.adapter.confidence)
         assertEquals(
             DiagnosticAutomationReadiness.NEEDS_MANUAL_INSPECTION,
-            grok.automationReadiness,
+            deepSeek.automationReadiness,
         )
-        assertTrue(grok.automationReasons.contains("MANUAL_SEND_READY_NO_CONVERSATION_ID"))
-        assertFalse(grok.adapter.conversationIdAvailable)
+        assertTrue(deepSeek.automationReasons.contains("MANUAL_SEND_READY_NO_CONVERSATION_ID"))
+        assertFalse(deepSeek.adapter.conversationIdAvailable)
 
-        val claude = evaluate(
+        val noSend = evaluate(
             diagnosticJson(visibleSend = false),
-            url = "https://claude.ai/new",
+            url = "https://chat.deepseek.com/",
         )
-        assertEquals(1, claude.adapter.visibleComposers)
-        assertEquals(0, claude.adapter.visibleSendButtons)
-        assertEquals(AdapterConfidence.MEDIUM, claude.adapter.confidence)
+        assertEquals(1, noSend.adapter.visibleComposers)
+        assertEquals(0, noSend.adapter.visibleSendButtons)
+        assertEquals(AdapterConfidence.MEDIUM, noSend.adapter.confidence)
         assertEquals(
             DiagnosticAutomationReadiness.NEEDS_MANUAL_INSPECTION,
-            claude.automationReadiness,
+            noSend.automationReadiness,
         )
     }
 
@@ -512,31 +528,29 @@ class BrowserDiagnosticsTest {
         assertTrue(BrowserDiagnostics.AUTH_REQUIRED_GUIDANCE.contains("أكمل تسجيل الدخول"))
         assertTrue(BrowserDiagnostics.AUTH_REQUIRED_GUIDANCE.contains("re-run diagnostics"))
         val health = CodeBridgeAdapterRegistry.evaluateHealth(
-            adapter = CodeBridgeAdapterRegistry.forUrl("https://chatgpt.com/"),
-            url = "https://chatgpt.com/",
+            adapter = CodeBridgeAdapterRegistry.forUrl("https://chat.deepseek.com/"),
+            url = "https://chat.deepseek.com/",
             composerCount = 1,
             sendCount = 0,
             responseCount = 0,
             generating = false,
             loginLikely = true,
-            calibrated = false,
         )
         assertTrue(health.message.contains("AUTH_REQUIRED"))
     }
 
     @Test
-    fun chatGptSendSelectorsAndScriptsExcludeDialogButtons() {
-        val adapter = CodeBridgeAdapterRegistry.forUrl("https://chatgpt.com/")
-        assertTrue(adapter.sendSelectors.contains("#composer-submit-button"))
-        assertFalse(adapter.sendSelectors.any { it == "form button[type='submit']" })
-        assertFalse(adapter.sendSelectors.any { it.contains("data-testid*='send'") })
-        val healthScript = CodeBridgeBrowserScripts.health(adapter, CodeBridgeSiteCalibration())
+    fun deepSeekSendSelectorsAndScriptsExcludeDialogButtons() {
+        val adapter = CodeBridgeAdapterRegistry.forUrl("https://chat.deepseek.com/")
+        assertEquals("deepseek", adapter.id)
+        assertFalse(adapter.sendSelectors.any { it.contains("composer-submit-button") })
+        val healthScript = CodeBridgeBrowserScripts.health(adapter)
         assertTrue(healthScript.contains("isDialogOrAuthButton"))
         assertTrue(healthScript.contains("mobile-auth-dialog"))
         assertTrue(healthScript.contains("إغلاق"))
-        val diagnosticScript = BrowserDiagnosticScript.script(adapter, CodeBridgeSiteCalibration())
+        val diagnosticScript = BrowserDiagnosticScript.script(adapter)
         assertTrue(diagnosticScript.contains("mobile-auth-dialog"))
-        assertTrue(diagnosticScript.contains("composer-submit-button"))
+        assertTrue(diagnosticScript.contains("message deepseek"))
     }
 
     @Test
@@ -608,7 +622,7 @@ class BrowserDiagnosticsTest {
     @Test
     fun diagnosticScriptDescribesAuthControlsWithoutReadingValues() {
         val adapter = CodeBridgeAdapterRegistry.forUrl("https://chat.deepseek.com/sign_in")
-        val script = BrowserDiagnosticScript.script(adapter, CodeBridgeSiteCalibration())
+        val script = BrowserDiagnosticScript.script(adapter)
         assertTrue(script.contains("AUTH_INPUT"))
         assertTrue(script.contains("AUTH_COOKIE_CONTROL"))
         assertTrue(script.contains("inputType"))
