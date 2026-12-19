@@ -114,4 +114,17 @@
     <string name="st_update_channel_overridden">تم التجاوز · للتصحيح فقط</string>
     <string name="st_use_and_check">استخدام وتحقق</string>
     <string name="st_use_custom_model_id">استخدام معرّف نموذج مخصص:</string>
+    <string name="st_app_update">تحديث التطبيق</string>
+    <string name="st_app_update_subtitle">تحديثات Delta بتنزّل الفرق بس</string>
+    <string name="st_current_version">الإصدار الحالي: %1$s (%2$d)</string>
+    <string name="st_latest_version">أحدث إصدار: %1$s (%2$d)</string>
+    <string name="st_check_for_update">التحقق من وجود تحديث</string>
+    <string name="st_checking_for_update">جارٍ التحقق…</string>
+    <string name="st_no_update_available">عندك أحدث إصدار بالفعل</string>
+    <string name="st_delta_download_size">تنزيل Delta: %1$s بدل APK الكامل %2$s</string>
+    <string name="st_full_download_size">تنزيل APK الكامل: %1$s</string>
+    <string name="st_download_delta_and_install">تنزيل Delta والتثبيت</string>
+    <string name="st_download_full_and_install">تنزيل APK الكامل والتثبيت</string>
+    <string name="st_update_manifest_url">رابط ملف بيان التحديث</string>
+    <string name="st_update_manifest_help">رابط HTTPS لملف JSON خاص بتحديثات Delta أو APK الكامل. سيب الإعداد الافتراضي لاستخدام قناة إصدارات Mobile Harness 24 على GitHub.</string>
 </resources>

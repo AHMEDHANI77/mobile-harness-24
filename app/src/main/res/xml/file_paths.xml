@@ -3,4 +3,5 @@
     <files-path name="workspaces" path="workspaces/" />
     <files-path name="updates" path="updates/" />
     <cache-path name="camera" path="camera/" />
+    <cache-path name="codebridge_diagnostics" path="codebridge-diagnostics/" />
 </paths>

@@ -147,4 +147,12 @@
     <string name="rt_update_version_mismatch">إصدار التحديث لا يطابق ملف البيان الخاص به</string>
     <string name="rt_update_signature_mismatch">التحديث غير موقّع بمفتاح توقيع التطبيق المثبّت</string>
     <string name="rt_api_http_public">يُسمح باستخدام http:// غير المشفّر فقط لعناوين الشبكة المحلية (مثل 192.168.x.x أو 10.x.x.x أو Tailscale أو .local). استخدم https:// لهذا الخادم.</string>
+    <string name="rt_update_manifest_invalid">ملف بيان التحديث غير صالح</string>
+    <string name="rt_update_manifest_failed">تعذّر تنزيل ملف بيان التحديث (HTTP %1$d)</string>
+    <string name="rt_update_delta_source_mismatch">تحديث Delta ده لا يطابق نسخة التطبيق المثبتة. نزّل تحديث APK الكامل بدلًا منه.</string>
+    <string name="rt_update_delta_patch_size">حجم ملف Delta الذي تم تنزيله لا يطابق ملف البيان</string>
+    <string name="rt_update_delta_patch_checksum">فشل ملف Delta الذي تم تنزيله في التحقق من SHA-256</string>
+    <string name="rt_update_delta_target_size">حجم APK الناتج من Delta لا يطابق ملف البيان</string>
+    <string name="rt_update_download_too_large">حجم تنزيل التحديث أكبر من المسموح</string>
+    <string name="rt_update_download_size_mismatch">حجم تنزيل التحديث لا يطابق ملف البيان</string>
 </resources>

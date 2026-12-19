@@ -147,4 +147,12 @@
     <string name="rt_update_version_mismatch">Update version does not match its manifest</string>
     <string name="rt_update_signature_mismatch">Update is not signed with the installed app\'s signing key</string>
     <string name="rt_api_http_public">Plain http:// is only allowed for local network addresses (like 192.168.x.x, 10.x.x.x, Tailscale or .local). Use https:// for this server.</string>
+    <string name="rt_update_manifest_invalid">Update manifest is invalid</string>
+    <string name="rt_update_manifest_failed">Could not download update manifest (HTTP %1$d)</string>
+    <string name="rt_update_delta_source_mismatch">This delta update does not match the installed APK. Download the full APK update instead.</string>
+    <string name="rt_update_delta_patch_size">Downloaded delta patch size does not match its manifest</string>
+    <string name="rt_update_delta_patch_checksum">Downloaded delta patch failed SHA-256 verification</string>
+    <string name="rt_update_delta_target_size">Delta target size does not match its manifest</string>
+    <string name="rt_update_download_too_large">Update download is larger than allowed</string>
+    <string name="rt_update_download_size_mismatch">Update download size does not match its manifest</string>
 </resources>

@@ -115,6 +115,7 @@ import com.jarves.mh.runtime.AntigravityAuthStatus
 import com.jarves.mh.ui.theme.AppLanguage
 import com.jarves.mh.ui.theme.AppThemeMode
 import com.jarves.mh.ui.theme.PocketOrange
+import com.jarves.mh.update.AppUpdateKind
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection { APPEARANCE, LANGUAGE, TOOLS, RUNTIME, DIAGNOSTICS, BACKUP, UPDATE_CHANNEL }
@@ -150,6 +151,8 @@ fun SettingsScreen(
     initialDebugUpdateManifestUrl: String = "",
     onSetDebugUpdateManifestUrl: (String) -> Unit = {},
     onClearDebugUpdateManifestUrl: () -> Unit = {},
+    onCheckAppUpdate: () -> Unit = {},
+    onInstallAppUpdate: () -> Unit = {},
     onRefreshDiagnostics: () -> Unit = {},
     onStopInactiveProcesses: () -> Unit = {},
     onClearRuntimeCache: () -> Unit = {},
@@ -540,14 +543,15 @@ fun SettingsScreen(
                 }
             }
 
-            if (BuildConfig.DEBUG) {
-                item {
-                    DebugUpdateChannelSection(
-                        initialUrl = initialDebugUpdateManifestUrl,
-                        onSave = onSetDebugUpdateManifestUrl,
-                        onClear = onClearDebugUpdateManifestUrl,
-                    )
-                }
+            item {
+                AppUpdateSection(
+                    state = state,
+                    initialUrl = initialDebugUpdateManifestUrl,
+                    onSave = onSetDebugUpdateManifestUrl,
+                    onClear = onClearDebugUpdateManifestUrl,
+                    onCheck = onCheckAppUpdate,
+                    onInstall = onInstallAppUpdate,
+                )
             }
 
             item {
@@ -1144,23 +1148,116 @@ private fun RuntimeInfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun DebugUpdateChannelSection(
+private fun AppUpdateSection(
+    state: AppUiState,
     initialUrl: String,
     onSave: (String) -> Unit,
     onClear: () -> Unit,
+    onCheck: () -> Unit,
+    onInstall: () -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable(initialUrl) { mutableStateOf(initialUrl) }
     val isOverridden = initialUrl.isNotBlank()
+    val update = state.appUpdate
+    val checking = state.appUpdateStatus == AppUpdateStatus.CHECKING
+    val downloading = state.appUpdateStatus == AppUpdateStatus.DOWNLOADING
     SettingsAccordion(
-        title = stringResource(R.string.st_update_channel),
-        subtitle = if (isOverridden) stringResource(R.string.st_update_channel_overridden) else stringResource(R.string.st_update_channel_default),
-        icon = Icons.Default.Tune,
+        title = stringResource(R.string.st_app_update),
+        subtitle = stringResource(R.string.st_app_update_subtitle),
+        icon = Icons.Default.Refresh,
         expanded = expanded,
         onClick = { expanded = !expanded },
     ) {
         Text(
-            stringResource(R.string.st_update_channel_help),
+            stringResource(R.string.st_current_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (update != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.st_latest_version, update.versionName, update.versionCode),
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                when (update.kind) {
+                    AppUpdateKind.DELTA -> stringResource(
+                        R.string.st_delta_download_size,
+                        formatUpdateBytes(update.patchSizeBytes),
+                        formatUpdateBytes(update.targetSizeBytes),
+                    )
+                    AppUpdateKind.FULL -> stringResource(
+                        R.string.st_full_download_size,
+                        formatUpdateBytes(update.sizeBytes),
+                    )
+                    AppUpdateKind.DELTA_SOURCE_MISMATCH -> stringResource(R.string.ws_update_delta_mismatch)
+                },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (update.notes.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(update.notes, fontSize = 12.sp)
+            }
+        }
+        if (state.appUpdateStatus == AppUpdateStatus.UP_TO_DATE) {
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.st_no_update_available), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (downloading) {
+            Spacer(Modifier.height(8.dp))
+            val total = state.appUpdateTotalBytes
+            if (total > 0) {
+                LinearProgressIndicator(
+                    progress = { (state.appUpdateDownloadedBytes.toFloat() / total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "${formatUpdateBytes(state.appUpdateDownloadedBytes)} / ${formatUpdateBytes(total)}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+        state.appUpdateError?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onCheck,
+                enabled = !checking && !downloading,
+                modifier = Modifier.weight(1f),
+            ) {
+                if (checking) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (checking) stringResource(R.string.st_checking_for_update) else stringResource(R.string.st_check_for_update))
+            }
+            if (update != null && update.kind != AppUpdateKind.DELTA_SOURCE_MISMATCH) {
+                Button(
+                    onClick = onInstall,
+                    enabled = !checking && !downloading,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        if (update.kind == AppUpdateKind.DELTA) {
+                            stringResource(R.string.st_download_delta_and_install)
+                        } else {
+                            stringResource(R.string.st_download_full_and_install)
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(R.string.st_update_manifest_help),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1168,39 +1265,30 @@ private fun DebugUpdateChannelSection(
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text(stringResource(R.string.st_manifest_url)) },
-            placeholder = { Text("https://your-tunnel.example/mobile-harness-update.json") },
+            label = { Text(stringResource(R.string.st_update_manifest_url)) },
+            placeholder = { Text("https://…/mobile-harness-update.json") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { onSave(url) },
                 enabled = url.startsWith("https://"),
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(if (isOverridden) stringResource(R.string.st_replace) else stringResource(R.string.st_use_and_check))
-            }
+            ) { Text(stringResource(R.string.st_use_and_check)) }
             OutlinedButton(
                 onClick = onClear,
                 enabled = isOverridden,
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.st_reset))
-            }
-        }
-        if (isOverridden) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(R.string.st_current_url, initialUrl),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            ) { Text(stringResource(R.string.st_reset)) }
         }
     }
+}
+
+private fun formatUpdateBytes(bytes: Long): String = when {
+    bytes < 0 -> "?"
+    bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / 1048576.0)
 }

@@ -118,4 +118,17 @@
     <string name="provider_custom_headers_help">Optional. Enter one Name: Value pair per line.</string>
     <string name="provider_custom_headers_invalid">Enter one Name: Value pair per line and use each name once.</string>
     <string name="st_effort_extra_high">Extra high</string>
+    <string name="st_app_update">App update</string>
+    <string name="st_app_update_subtitle">Delta updates download only the difference</string>
+    <string name="st_current_version">Current version: %1$s (%2$d)</string>
+    <string name="st_latest_version">Latest version: %1$s (%2$d)</string>
+    <string name="st_check_for_update">Check for update</string>
+    <string name="st_checking_for_update">Checking…</string>
+    <string name="st_no_update_available">You already have the latest version</string>
+    <string name="st_delta_download_size">Delta download: %1$s instead of full APK %2$s</string>
+    <string name="st_full_download_size">Full APK download: %1$s</string>
+    <string name="st_download_delta_and_install">Download delta and install</string>
+    <string name="st_download_full_and_install">Download full APK and install</string>
+    <string name="st_update_manifest_url">Update manifest URL</string>
+    <string name="st_update_manifest_help">HTTPS JSON manifest for Delta/full updates. Leave reset to use the Mobile Harness 24 GitHub release channel.</string>
 </resources>

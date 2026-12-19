@@ -1,6 +1,7 @@
 package com.jarves.mh
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.content.ComponentCallbacks2
 import androidx.activity.ComponentActivity
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
         CrashGuard.install(this)
         if (savedInstanceState == null) CrashGuard.onLaunch(this)
         super.onCreate(savedInstanceState)
+        handleSharedText(intent)
         enableEdgeToEdge()
         if (CrashGuard.shouldShowRecovery(this)) {
             inRecovery = true
@@ -89,6 +91,18 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSharedText(intent)
+    }
+
+    private fun handleSharedText(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        mainViewModel.acceptSharedCodeBridgeText(shared)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!inRecovery && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {

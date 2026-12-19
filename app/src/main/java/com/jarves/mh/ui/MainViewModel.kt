@@ -103,6 +103,7 @@ import com.jarves.mh.runtime.inferAndroidBuildStage
 import com.jarves.mh.runtime.isDebugApkStale
 import com.jarves.mh.runtime.parseAndroidBuildIssues
 import com.jarves.mh.update.AppUpdateInfo
+import com.jarves.mh.update.AppUpdateKind
 import com.jarves.mh.update.AppUpdater
 import java.io.File
 import java.io.RandomAccessFile
@@ -144,7 +145,7 @@ private val ANTIGRAVITY_IDLE_AUTH_STATES = setOf(
 )
 
 enum class ApiPingStatus { IDLE, PINGING, OK, FAILED }
-enum class AppUpdateStatus { AVAILABLE, PERMISSION_REQUIRED, DOWNLOADING, INSTALLING, ERROR }
+enum class AppUpdateStatus { CHECKING, UP_TO_DATE, AVAILABLE, PERMISSION_REQUIRED, DOWNLOADING, INSTALLING, ERROR }
 enum class GitHubAuthStatus { DISCONNECTED, STARTING, AWAITING_USER, CONNECTED, ERROR }
 
 data class ExportSelection(
@@ -353,6 +354,8 @@ data class AppUiState(
     val diagnostics: DeveloperDiagnostics = DeveloperDiagnostics(),
     val openedFile: OpenedFileState? = null,
     val projectExportRunning: Boolean = false,
+    val codeBridgeBusy: Boolean = false,
+    val pendingCodeBridgeImport: String? = null,
     val projectExportSucceededAtMillis: Long? = null,
     val messages: List<ChatMessage> = listOf(
         ChatMessage(fromUser = false, text = "Hi! Tell me what you want to build or change."),
@@ -470,7 +473,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val providerApi = ProviderApiClient(application)
     private fun appUpdater(): AppUpdater = AppUpdater(
         getApplication(),
-        if (BuildConfig.DEBUG) preferences.debugUpdateManifestUrl else "",
+        preferences.debugUpdateManifestUrl,
     )
     @Volatile private var projectTerminalProcess: Process? = null
     @Volatile private var terminalProcess: Process? = null
@@ -2657,45 +2660,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForAppUpdate(force: Boolean = false) {
         if (!force && System.currentTimeMillis() - preferences.lastAppUpdateCheckMillis < 24L * 60L * 60L * 1000L) return
+        if (_state.value.appUpdateStatus == AppUpdateStatus.CHECKING ||
+            _state.value.appUpdateStatus == AppUpdateStatus.DOWNLOADING
+        ) return
+        _state.update {
+            it.copy(
+                appUpdateStatus = AppUpdateStatus.CHECKING,
+                appUpdateError = null,
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            val update = runCatching { appUpdater().check() }.getOrNull()
-            preferences.lastAppUpdateCheckMillis = System.currentTimeMillis()
-            if (update != null) {
-                _state.update {
-                    it.copy(appUpdate = update, appUpdateStatus = AppUpdateStatus.AVAILABLE, appUpdateError = null)
+            runCatching { appUpdater().check() }
+                .onSuccess { update ->
+                    preferences.lastAppUpdateCheckMillis = System.currentTimeMillis()
+                    _state.update {
+                        if (update != null) {
+                            it.copy(appUpdate = update, appUpdateStatus = AppUpdateStatus.AVAILABLE, appUpdateError = null)
+                        } else {
+                            it.copy(appUpdate = null, appUpdateStatus = AppUpdateStatus.UP_TO_DATE, appUpdateError = null)
+                        }
+                    }
                 }
-            }
+                .onFailure { error ->
+                    // Automatic checks stay quiet when no release manifest has
+                    // been published yet; manual checks surface the error.
+                    _state.update {
+                        it.copy(
+                            appUpdateStatus = if (force) AppUpdateStatus.ERROR else it.appUpdateStatus,
+                            appUpdateError = if (force) {
+                                error.message ?: str(R.string.vm_update_download_failed)
+                            } else {
+                                it.appUpdateError
+                            },
+                        )
+                    }
+                    if (!force) {
+                        _state.update { it.copy(appUpdateStatus = null, appUpdateError = null) }
+                    }
+                }
         }
     }
 
-    /** Debug builds only: persist a manifest URL override and re-check immediately. */
+    /** Persist a manifest URL override and re-check immediately. */
     fun setDebugUpdateManifestUrl(url: String) {
-        if (!BuildConfig.DEBUG) return
         preferences.debugUpdateManifestUrl = url.trim()
         preferences.lastAppUpdateCheckMillis = 0L
         checkForAppUpdate(force = true)
     }
 
-    /** Debug builds only: clear the manifest URL override and re-check the default channel. */
+    /** Clear the manifest URL override and re-check the default channel. */
     fun clearDebugUpdateManifestUrl() {
-        if (!BuildConfig.DEBUG) return
         preferences.debugUpdateManifestUrl = ""
         preferences.lastAppUpdateCheckMillis = 0L
         checkForAppUpdate(force = true)
     }
 
-    /** Debug builds only: the currently-active manifest URL override (empty = default). */
-    fun debugUpdateManifestUrl(): String = if (BuildConfig.DEBUG) preferences.debugUpdateManifestUrl else ""
+    /** Currently-active manifest URL override (empty = default). */
+    fun debugUpdateManifestUrl(): String = preferences.debugUpdateManifestUrl
 
     fun installAppUpdate() {
         val info = _state.value.appUpdate ?: return
+        if (info.kind == AppUpdateKind.DELTA_SOURCE_MISMATCH) {
+            _state.update {
+                it.copy(
+                    appUpdateStatus = AppUpdateStatus.ERROR,
+                    appUpdateError = str(R.string.rt_update_delta_source_mismatch),
+                )
+            }
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getApplication<Application>().packageManager.canRequestPackageInstalls()) {
             _state.update { it.copy(appUpdateStatus = AppUpdateStatus.PERMISSION_REQUIRED) }
             return
         }
         if (_state.value.appUpdateStatus == AppUpdateStatus.DOWNLOADING) return
         _state.update {
-            it.copy(appUpdateStatus = AppUpdateStatus.DOWNLOADING, appUpdateDownloadedBytes = 0L, appUpdateTotalBytes = info.sizeBytes, appUpdateError = null)
+            it.copy(appUpdateStatus = AppUpdateStatus.DOWNLOADING, appUpdateDownloadedBytes = 0L, appUpdateTotalBytes = info.downloadSizeBytes, appUpdateError = null)
         }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -3701,6 +3741,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun consumeToast() = _state.update { it.copy(toastMessage = null) }
+
+    /** Active project/root for CodeBridge. The root never comes from AI input. */
+    fun codeBridgeWorkspace(): Pair<Project, File>? {
+        val project = _state.value.activeProject ?: return null
+        return project to projectWorkspaceRoot(project)
+    }
+
+    fun codeBridgeWorkspaceBusy(): Boolean {
+        val current = _state.value
+        return current.isRunning || current.projectTerminalRunning || current.androidBuildRunning ||
+            current.projectExportRunning
+    }
+
+    fun setCodeBridgeBusy(busy: Boolean) {
+        _state.update { it.copy(codeBridgeBusy = busy) }
+    }
+
+    fun acceptSharedCodeBridgeText(text: String?) {
+        val shared = text?.takeIf { it.isNotBlank() } ?: return
+        _state.update {
+            it.copy(
+                pendingCodeBridgeImport = shared,
+                toastMessage = if (it.activeProject == null) {
+                    str(R.string.codebridge_shared_received)
+                } else {
+                    it.toastMessage
+                },
+            )
+        }
+    }
+
+    fun consumeSharedCodeBridgeText() {
+        _state.update { it.copy(pendingCodeBridgeImport = null) }
+    }
 
     fun createProject(name: String) {
         if (name.isBlank()) return
@@ -4993,7 +5067,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun fileOpsBlocked(): Boolean {
         val current = _state.value
         val busy = current.isRunning || current.projectTerminalRunning || current.androidBuildRunning ||
-            current.projectExportRunning
+            current.projectExportRunning || current.codeBridgeBusy
         if (busy) _state.update { it.copy(toastMessage = str(R.string.fm_busy)) }
         return busy
     }

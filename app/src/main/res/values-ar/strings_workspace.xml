@@ -159,4 +159,7 @@
     <string name="ws_preview_external_blocked">التنقل الخارجي محظور في معاينة المشروع</string>
     <string name="ws_open_url">فتح الرابط</string>
     <string name="ws_refresh_preview">تحديث المعاينة</string>
+    <string name="ws_update_delta_size">تنزيل Delta: %1$s بدل APK الكامل %2$s</string>
+    <string name="ws_update_full_size">تنزيل APK الكامل: %1$s</string>
+    <string name="ws_update_delta_mismatch">ملف Delta ده لا يطابق نسخة التطبيق المثبتة، فمش ممكن تطبيقه. لازم تحديث APK كامل.</string>
 </resources>

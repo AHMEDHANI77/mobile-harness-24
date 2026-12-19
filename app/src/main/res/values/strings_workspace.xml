@@ -184,4 +184,7 @@
     <string name="ws_git_no_diff">This file has no text diff.</string>
     <string name="ws_git_diff_failed">Could not load this file’s Git diff.</string>
     <string name="ws_git_diff_truncated">The diff is too long to show in full.</string>
+    <string name="ws_update_delta_size">Delta download: %1$s instead of full APK %2$s</string>
+    <string name="ws_update_full_size">Full APK download: %1$s</string>
+    <string name="ws_update_delta_mismatch">This delta does not match your installed APK, so it cannot be applied. A full APK update is required.</string>
 </resources>

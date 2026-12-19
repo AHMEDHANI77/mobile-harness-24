@@ -1,503 +1,196 @@
-> ## Mobile Harness 24 — a personal fork
->
-> This is a personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness) by techjarves, modified for building Android apps directly on a phone (tested on a Redmi Note 14 4G, 8 GB RAM) using Antigravity's free plan.
->
-> **What changed in this fork**
-> - Ubuntu **24.04** ARM64 instead of the original 20.04, so current Android tooling works.
-> - Smoother GitHub sync from inside the app (pull/merge before push, clear Arabic error messages on conflicts).
-> - GitHub login requests the `workflow` scope, so pushing GitHub Actions files is not rejected.
-> - In-app GitHub Actions status and APK download/install.
-> - Import an existing Android Stack backup from a file in Settings.
-> - Balanced Gradle limits for an 8 GB phone (4 workers, 1.5 GB Gradle memory, parallel builds + build cache, Kotlin in-process) instead of the very conservative defaults.
->
-> **Important:** there is no release APK of this fork yet — the download links further down this README still point to the **original** Mobile Harness releases (Ubuntu 20.04), not to this modified version. To try this fork today, build it from source.
->
-> ---
->
-> ## بالعربي
->
-> دي نسخة معدّلة شخصية من مشروع Mobile Harness الأصلي، معمولة عشان بناء تطبيقات أندرويد من الموبايل نفسه باستخدام خطة Antigravity المجانية.
->
-> أهم التعديلات: Ubuntu 24.04 بدل 20.04، مزامنة GitHub أسهل من جوه التطبيق، صلاحية `workflow` عشان ملفات GitHub Actions ما تترفضش، متابعة حالة Actions وتنزيل الـAPK من جوه التطبيق، استيراد Android Stack من ملف، وحدود Gradle متوازنة لموبايل 8 جيجا رام.
->
-> ملحوظة: لسه مفيش APK جاهز للنسخة المعدّلة دي، وروابط التحميل اللي تحت في الصفحة دي بتاعة النسخة الأصلية مش المعدّلة. اللي عايز يجرب النسخة دي دلوقتي يبنيها من السورس.
-
 <div align="center">
 
-  <img src="assets/readme/logo.svg" alt="Mobile Harness Logo" width="104" height="104" style="border-radius: 24px;" />
+<img src="assets/readme/logo.svg" alt="Mobile Harness 24 logo" width="104" height="104" />
 
-  # Mobile Harness
+# Mobile Harness 24
 
-  ### *The complete autonomous AI development workspace for Android.*
+### Build Android apps and work with AI coding agents directly on your phone
 
-  **Chat with coding agents, edit projects, execute real Linux commands, and preview live web servers — all directly on your phone.**
+A personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness) by techjarves, updated for modern Android development on ARM64 phones.
 
-  <br />
+[![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#requirements)
+[![ARM64](https://img.shields.io/badge/CPU-ARM64-5B8DEF?style=flat-square)](#requirements)
+[![Ubuntu 24.04](https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#what-changed-in-this-fork)
+[![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-  [![Latest release](https://img.shields.io/github/v/release/techjarves/Mobile-Harness?label=Release&color=F28C52&style=flat-square&logo=github&logoColor=white)](https://github.com/techjarves/Mobile-Harness/releases/latest)
-  [![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#system-requirements)
-  [![ARM64](https://img.shields.io/badge/CPU-ARM64-5B8DEF?style=flat-square)](#system-requirements)
-  [![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
-  [![Watch demo](https://img.shields.io/badge/Watch-Demo-FF0000?style=flat-square&logo=youtube&logoColor=white)](https://www.youtube.com/techjarves)
-
-  <br />
-
-  [**Download Online APK**](https://github.com/techjarves/Mobile-Harness/releases/latest/download/mobile-harness-online.apk) &nbsp;•&nbsp;
-  [**Watch Walkthrough (3 min)**](https://youtu.be/QzAau52Z7yQ) &nbsp;•&nbsp;
-  [**Quickstart Guide**](#quickstart) &nbsp;•&nbsp;
-  [**Architecture**](#architecture) &nbsp;•&nbsp;
-  [**Build from Source**](#developer-guides)
+**Current source version:** `1.0.11-ubuntu24.14-deepseek-software-layer` · **versionCode 1215**
 
 </div>
-
-<br />
-
----
-
-<p align="center">
-  <a href="https://youtu.be/x5T56timmQw" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.youtube.com/vi/x5T56timmQw/maxresdefault.jpg" alt="Mobile Harness Walkthrough and Live Product Demo" width="920" />
-  </a>
-  <br />
-  <sub>Watch the product walkthrough and demo &nbsp;|&nbsp; <i>Setting up Ubuntu, connecting Claude Code, and building an app on Android</i></sub>
-</p>
-
----
-
-<br />
 
 > [!IMPORTANT]
-> **Environment Security Notice**  
-> Mobile Harness runs on **ARM64 Android devices** using a private userspace PRoot layer. While isolated from other apps via standard Android sandbox permissions, PRoot is not a virtualization boundary or hardened security jail. Only execute projects and dependencies you own or trust.
+> There is currently **no GitHub Release APK for this fork**. Build it from source, or use an APK/delta update supplied directly by the maintainer. The original project's APKs use a different package/signing key and Ubuntu 20.04; they are not updates for Mobile Harness 24.
 
-<br />
+## What changed in this fork
 
-## Download Mobile Harness
+Mobile Harness 24 was created to make phone-only Android development practical, especially with Antigravity's free plan. It was tested on a Redmi Note 14 4G with 8 GB RAM, including a Kotlin/Jetpack Compose build performed on the phone.
 
-<div align="center">
-  <p><strong>89.1 MB</strong> · Core, Python, and Android runtime bundles are downloaded only when needed. Supports secure in-app updates.</p>
-  <a href="https://github.com/techjarves/Mobile-Harness/releases/latest/download/mobile-harness-online.apk">
-    <img src="https://img.shields.io/badge/Download-Online_APK-F28C52?style=for-the-badge&logo=android&logoColor=white" alt="Download Online APK" />
-  </a>
-</div>
+- **Ubuntu 24.04.5 LTS ARM64** instead of Ubuntu 20.04, with Node.js 24, npm 11, Git 2.43, and current C/C++ tooling.
+- **Balanced Gradle limits for an 8 GB phone:** 4 workers, 1.5 GB Gradle memory, parallel builds, build cache, daemon not forced off, and Kotlin in-process.
+- **Smoother GitHub workflow:** login requests the `workflow` scope; one-tap sync fetches, commits selected changes, rebases/fast-forwards safely, and pushes without force-pushing.
+- **GitHub Actions from the app:** create/link repositories, add an Android workflow and `.gitignore`, view the latest run, download the APK artifact, install it, and copy failure-log tails.
+- **Android Stack import:** import an existing Android Stack backup archive from Settings instead of downloading the full stack again.
+- **CodeBridge:** turn structured AI responses into reviewed project changes without manual copy/paste.
+- **Delta Update:** download a small patch between exact APK versions, reconstruct and verify the new APK on-device, then confirm installation in Android's installer.
+- **Arabic/English improvements** and clearer Arabic GitHub/auth/error guidance.
+
+The original capabilities remain: projects, terminal, file manager, PRoot Linux userspace, Antigravity/Claude Code/DeepSeek Harness integrations, optional Python/Android/C/C++/PHP stacks, backup/restore, and local web preview.
+
+## CodeBridge
+
+CodeBridge is a native feature inside each project. It lets you use AI models through their web interfaces or pasted/shared responses while Mobile Harness validates and applies file changes safely.
+
+### CB1 protocol and safe changes
+
+- Paste a model response, share text into Mobile Harness 24, or capture a completed CB1 response from the embedded browser.
+- CB1 supports `create`, `update`, `delete`, and `rename` operations for arbitrary text-file extensions.
+- Mandatory diff preview before manual application.
+- Sensitive files such as Gradle scripts, manifests, workflows, configuration, and database files require extra approval.
+- Delete and rename always require destructive approval.
+- Protected paths, secrets, keystores, traversal, absolute paths, and unsafe symlinks are blocked.
+- Stale-file detection with `base=` tokens.
+- Backup, transaction journal, rollback on failure, history, undo, and duplicate-transaction prevention.
+- Optional Trusted Auto Apply for ordinary create/update operations only; it is off by default and never auto-applies sensitive, delete, rename, duplicate, or blocked changes.
+- No arbitrary terminal commands are executed from AI responses, and CodeBridge does not auto-commit or auto-push.
+
+See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](docs/codebridge-protocol.md).
+
+### Embedded AI browser
+
+- One AI site at a time, with persistent cookies/DOM storage and per-site clear-data controls.
+- Conservative adapters for ChatGPT, Claude, Gemini, DeepSeek, Grok, and Perplexity, plus a generic semantic fallback.
+- Project-context generation with secret/build/cache exclusions and a delivery ledger to avoid resending identical context.
+- Manual context insertion, manual insert-and-send after rechecking the send button, and auto-send only at high confidence with a visible enabled send button and reliable conversation ID.
+- Response capture only after completion, nonce validation, and stabilization.
+- Browser Compatibility Diagnostics separates page health, adapter health, and automation readiness; it can export redacted JSON and capture the visible WebView with PixelCopy.
+- No JavaScript interface exposes files, Git, shell, or terminal access to websites.
+- Login, MFA, CAPTCHA, and provider anti-bot checks are never bypassed.
+
+Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. DeepSeek sign-in is currently under a software-layer rendering experiment in versionCode 1215 because its DOM loads correctly but the page has painted blank on the maintainer's phone. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
+
+## Delta Update
+
+The updater downloads an `MHDELTA1` patch for one exact installed APK, verifies source and target SHA-256 hashes, reconstructs the target APK byte-for-byte, verifies package/version/signing certificate, and opens Android's installer for user confirmation. It does not silently install updates or bypass signature checks.
+
+A delta is valid only for the exact source APK it was generated from. Rebuilding the same versionCode can change the APK bytes and requires a new patch.
+
+See [docs/delta-updates.md](docs/delta-updates.md).
+
+## Requirements
+
+- 64-bit ARM Android phone (`arm64-v8a`)
+- Android 9/API 28 or newer for the direct APK
+- Several GB of free storage for Ubuntu, optional toolchains, Gradle caches, and projects
+- Internet access for first-time runtime/toolchain downloads and provider sign-in
+- A GitHub account for GitHub sync/Actions features
+- A Google account for Antigravity, subject to Google's plan, age, and country eligibility
+
+Performance depends heavily on CPU cores, RAM, storage speed, and thermals. Small and medium Android projects can build locally; GitHub Actions is usually much faster for larger builds.
+
+## Build from source
+
+You need JDK 17, the Android SDK, Android NDK 28, and the Ubuntu 24.04 Core runtime bundle expected by the online flavor.
+
+The large runtime bundle is intentionally not stored in Git. Place this file at:
+
+```text
+dist/runtime-bundles/pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst
+```
+
+Its expected SHA-256 and metadata are recorded in [`dist/runtime-bundles/manifest.json`](dist/runtime-bundles/manifest.json). Runtime-bundle build notes are in [`scripts/runtime-bundles/README.md`](scripts/runtime-bundles/README.md).
+
+Then build and test:
+
+```bash
+./gradlew :app:assembleOnlineDebug
+./gradlew :app:testOnlineDebugUnitTest
+```
+
+The debug APK is written under `app/build/outputs/apk/online/debug/`.
+
+Mobile Harness 24 uses application ID `com.jarves.mh.ubuntu24`. An APK signed with a different key cannot update an existing installation; back up projects/settings before switching signing keys.
+
+## Security notes
+
+- Mobile Harness runs Linux through a private PRoot userspace. PRoot is not a virtual machine or hardened security boundary.
+- Only run projects, dependencies, and commands you trust.
+- Review AI-generated changes in the diff before application, commit, or push.
+- Do not put API keys, passwords, keystores, or private keys in project files or GitHub repositories.
+- Embedded-browser sessions stay in the app's WebView storage; diagnostic reports redact sensitive URL parameters and do not export cookies, passwords, or tokens.
+
+## Screenshots
 
 <p align="center">
-  <strong>ARM64 Android 9+</strong><br />
-  <sub>Direct APK installation · No root required · No USB or wireless ADB pairing</sub>
+  <img src="assets/readme/projects.png" alt="Projects workspace" width="30%" />
+  <img src="assets/readme/terminal.png" alt="Linux terminal" width="30%" />
+  <img src="assets/readme/settings.png" alt="Runtime and provider settings" width="30%" />
 </p>
 
-<br />
+Screenshots are inherited from upstream and may not show every Mobile Harness 24/CodeBridge screen.
 
-## Capabilities
+## Upstream and license
 
-Mobile Harness unites modern **Jetpack Compose UI** with a self-contained **Ubuntu 20.04 LTS subsystem**. It gives you a desktop-class software development environment in your pocket without requiring root access, unlocked bootloaders, or external applications like Termux.
+Mobile Harness 24 is a personal fork of [techjarves/Mobile-Harness](https://github.com/techjarves/Mobile-Harness). Credit for the original application and architecture belongs to the upstream project and its contributors.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Autonomous Agent Coding</h3>
-      <p>Native integrations with Claude Code, DeepSeek Harness, and Antigravity CLI. Each agent has an isolated driver, settings, and resumable project conversations.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Isolated Linux Subsystem</h3>
-      <p>A full Ubuntu 20.04 ARM64 userspace running inside PRoot. Includes Node.js, npm, Git, OpenSSL, and essential shell tooling out of the box.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Instant Web Preview</h3>
-      <p>Spun up a Vite, Next.js, or Express server? Test web interfaces in real-time within a restricted, sandboxed mobile WebView with console telemetry.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Keystore-Grade Encryption</h3>
-      <p>Your API keys and credentials are encrypted using Android Keystore-backed AES-256 GCM. No telemetry, no remote proxies, and zero plain-text leaks.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Persistent Project Sessions</h3>
-      <p>Keep projects, chat history, files, and task context together so work can continue across app sessions.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Native File Workflow</h3>
-      <p>Browse, edit, search, and attach files directly from the app interface. Interoperate with system storage via Android Storage Access Framework (SAF).</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>On-device Android Builds</h3>
-      <p>Build, install, and launch Android APKs directly on the phone without USB or wireless ADB pairing.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Optional Toolchains</h3>
-      <p>Add Python, Android, C/C++, and PHP tooling only when a project needs it.</p>
-    </td>
-  </tr>
-</table>
-
-<br />
-
-## Workspace Interface
-
-<table>
-  <tr>
-    <th width="33%" align="center">Projects</th>
-    <th width="33%" align="center">Terminal</th>
-    <th width="33%" align="center">Settings</th>
-  </tr>
-  <tr>
-    <td align="center" valign="top">
-      <img src="assets/readme/projects.png" alt="Projects workspace overview" width="100%" />
-    </td>
-    <td align="center" valign="top">
-      <img src="assets/readme/terminal.png" alt="Linux terminal execution" width="100%" />
-    </td>
-    <td align="center" valign="top">
-      <img src="assets/readme/settings.png" alt="Runtime and provider configuration" width="100%" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Create, organize, and resume isolated workspace sessions.</sub></td>
-    <td align="center"><sub>Execute real Linux commands and scripts with instant output.</sub></td>
-    <td align="center"><sub>Manage AI providers, installed toolchains, themes, and runtime health.</sub></td>
-  </tr>
-</table>
-
-<br />
-
-## Quickstart
-
-Get up and running in 3 guided steps:
-
-### 1. Download & Install
-Download the latest signed release APK from [GitHub Releases](https://github.com/techjarves/Mobile-Harness/releases/latest).
-
-```text
-Target Architecture : ARM64 (arm64-v8a)
-Package Version     : latest release
-Minimum OS Level    : Android 9.0 (API 28)
-```
-
-<details>
-<summary><b>"App not installed" / "package appears to be invalid"?</b></summary>
-
-- Make sure the phone is 64-bit ARM (arm64-v8a) on Android 9 or newer. 32-bit-only phones cannot install it.
-- Download the APK again from the link above and wait for the download to finish completely. A partial file fails to install.
-- Each release lists a `.sha256` checksum. Compare it with the file you downloaded (for example with a file-hash app) to make sure the download is complete.
-- If an older Mobile Harness build from another source (for example a store mirror or a fork) is installed, uninstall it first. Android refuses to update an app signed by a different key.
-- Release APKs from v1.0.11 onward carry v1, v2 and v3 signatures, which fixes installs on some Infinix, Samsung, Motorola and vivo installers that rejected earlier builds.
-
-</details>
-
-<details>
-<summary><b>Antivirus or app store says the APK is unsafe?</b></summary>
-
-Some scanners (including the ones used by third-party mirrors such as Uptodown) flag Mobile Harness because of what it legitimately has to do: it bundles a PRoot Linux loader and native helper binaries, downloads runtime archives, runs a terminal and shell commands, and asks for permission to install the APKs you build. Those are the same patterns heuristic scanners look for, so the warnings are false positives.
-
-To stay safe, only download from [GitHub Releases](https://github.com/techjarves/Mobile-Harness/releases/latest), check the `.sha256` checksum, and build from source if you prefer. The full source is in this repository, and Mobile Harness has no ads, trackers or analytics. Copies on third-party sites are not published by this project.
-
-</details>
-
-### 2. Guided Bootstrap (~10 Minutes)
-Launch the application and follow the interactive setup wizard:
-
-<table>
-  <tr>
-    <th width="33%" align="center">1 · System Readiness</th>
-    <th width="33%" align="center">2 · Toolchains</th>
-    <th width="33%" align="center">3 · AI Provider</th>
-  </tr>
-  <tr>
-    <td align="center" valign="top">
-      <img src="assets/readme/setup-notifications.png" alt="System compatibility check" width="100%" />
-    </td>
-    <td align="center" valign="top">
-      <img src="assets/readme/setup-toolchains.png" alt="Toolchain selection" width="100%" />
-    </td>
-    <td align="center" valign="top">
-      <img src="assets/readme/setup-provider.png" alt="Provider connection" width="100%" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Verifies device storage, CPU architecture, and background service permissions.</sub></td>
-    <td align="center"><sub>Select core Ubuntu runtime and optional development stacks.</sub></td>
-    <td align="center"><sub>Securely store your API keys in Android Keystore.</sub></td>
-  </tr>
-</table>
-
-### 3. Create & Build
-1. Tap **New Project** or launch an instant **Quick Project**.
-2. Open the **AI Workspace** and describe what you want to build.
-3. Watch the agent inspect files, draft code, run builds, and launch local web previews.
-
-<br />
-
-## Analyze artifacts with REA
-
-Open a project and go to **Files → Analyze with REA**, or choose the same action from a project's file menu. **On this phone** runs [REA](https://github.com/morluto/rea) inside the app's Linux runtime. The first analysis downloads pinned REA packages over the internet. Subsequent supported analyses can run offline, and the selected artifact stays on the phone.
-
-On-device analyses include archive and APK inventory, JavaScript and Electron, SQLite schema, .NET and PE metadata, Go and Rust metadata, and saved HAR, SAZ, and qlog recordings. Choose a ZIP snapshot for an extracted JavaScript or Electron directory. The app shows an evidence preview and can save the full returned JSON.
-
-Select **Companion** for analyses that require additional providers, such as JADX for APK class inspection or macOS tools for Mach-O inspection. On macOS or Linux, connect the phone by USB and run these commands from the repository:
-
-```sh
-adb reverse tcp:8765 tcp:8765
-python3 scripts/rea-companion.py
-```
-
-Enter `http://127.0.0.1:8765` and the pairing token printed by the companion. Choose a file and an analysis, then run it.
-
-The companion offers static inspections and saved recordings based on the installed REA release and configured providers. [REA's requirements](https://github.com/morluto/rea/blob/main/docs/reference/supported-targets.md) list the optional tools for APKs, WebAssembly, firmware, and packet captures. Uploads are limited to 256 MiB and the selected file is sent to the paired host. For a network connection, run the companion with `--host`, `--cert`, and `--key` and use an HTTPS address whose certificate Android trusts.
-
-## Model Providers
-
-Mobile Harness uses Claude Code's Anthropic-compatible API protocol. You can connect official endpoints or route requests through compatible translation proxies:
-
-| Provider | Integration Type | Streaming | Tool Calling | Status | Notes |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Anthropic API** | Direct Key | Supported | Supported | `Recommended` | Primary supported backend |
-| **OpenRouter** | Gateway | Supported | Supported | `Supported` | Routes compatible models through one API key |
-| **DeepSeek** | Direct Key | Supported | Supported | `Supported` | Anthropic-compatible endpoint |
-| **Kimi** | Direct Key | Supported | Supported | `Supported` | Anthropic-compatible Moonshot endpoint |
-| **OpenCode Go** | Subscription | Supported | Supported | `Supported` | Separate from OpenCode Zen; DeepSeek Harness and Claude Code |
-| **Custom API** | Endpoint Override | Compatible | Compatible | `Experimental` | User-configured gateway |
-
-> [!NOTE]
-> API keys are stored with hardware-backed Android Keystore AES-256-GCM encryption. Antigravity Google OAuth credentials are created and retained only by the official `agy` CLI in its persistent Linux home; Mobile Harness never reads or copies its tokens.
-
-### OpenCode Go
-
-OpenCode Go is a subscription separate from OpenCode Zen, with its own endpoint,
-catalog, and entitlement. Select **OpenCode Go** for DeepSeek Harness or Claude
-Code, paste a Go-enabled key, and refresh models. The catalog is public, so model
-discovery works before a key is saved; inference still requires the key. The API
-key never enters `settings.yaml`, and DeepSeek Harness receives a stable
-per-project `x-opencode-session` header for routing and prompt caching.
-
-See [docs/providers/opencode-go.md](docs/providers/opencode-go.md) for the wire
-contract, setup, quota behavior, and troubleshooting.
-
-### Coding agents
-
-| Agent | Authentication | Installation | Isolation |
-| :--- | :--- | :--- | :--- |
-| **Claude Code** | Claude account or API-key providers | Included in Core | Existing Claude bridge and settings |
-| **DeepSeek Harness** | API-key providers | On demand | Existing DSH bridge and settings |
-| **Antigravity CLI** | Official Google OAuth flow | Version-pinned online download | Dedicated `agy` bridge, model, effort, and conversation IDs |
-
-For Antigravity, select **Antigravity CLI**, install it, and tap **Sign in with Google**. Mobile Harness starts the official CLI login, opens the freshly generated Google URL in the system browser, and sends the returned one-time code back to that waiting process. The app does not embed Google login in a WebView and does not construct its own OAuth request.
-
-> [!WARNING]
-> Antigravity tasks currently launch with `--dangerously-skip-permissions`. This gives the official agent permission to run tools without individual PocketDev approval prompts. Use it only with projects and prompts you trust. Account quotas and service limits still apply; signing in does not provide unlimited usage.
-
-When Android is selected during onboarding, Mobile Harness installs that complete toolchain into its private Ubuntu environment. Android projects can then be built with the workspace play button. The resulting debug APK is passed directly to Android's system package installer and launched after installation; USB debugging, wireless debugging, an ADB port, and a pairing code are not required. Android still requires the user to allow installs from Mobile Harness and confirm each installation.
-
-<br />
-
-## Architecture
-
-Mobile Harness bridges native Android Jetpack Compose to an isolated PRoot Linux execution layer via an optimized C++ JNI bridge:
-
-```mermaid
-flowchart TB
-    subgraph Host[" Android Native Host (Kotlin + Jetpack Compose) "]
-        UI["Modern UI Layer<br/>Projects • Chat • Terminal • Web Preview"]
-        Service["Foreground Runtime Service<br/>Process Lifecycle & WakeLocks"]
-        Keystore["Android Keystore<br/>AES-256 GCM Credentials"]
-        Bridge["C++ JNI Process Bridge<br/>Native Launcher & Pipe Multiplexer"]
-    end
-
-    subgraph Subsystem[" Private Linux Subsystem (PRoot ARM64) "]
-        Ubuntu["Ubuntu 20.04 LTS Subsystem<br/>Rootless Userspace Environment"]
-        Agent["Agent Registry<br/>Claude • DeepSeek • Antigravity"]
-        Tools["Development Toolchains<br/>Node.js • Git • Python • C++"]
-        Workspace["Local Project Workspace<br/>Files • Git History • Checkpoints"]
-    end
-
-    subgraph Cloud[" Model Providers "]
-        Anthropic["Anthropic / API Gateways"]
-        Gateways["Google Antigravity Service"]
-    end
-
-    UI <--> Service
-    Service <--> Bridge
-    Bridge <--> Subsystem
-    Keystore -.-> UI
-    Agent <--> Cloud
-    Agent --> Tools
-    Tools <--> Workspace
-    UI -.-> Workspace
-
-    classDef hostStyle fill:#0f172a,stroke:#38bdf8,stroke-width:1.5px,color:#f8fafc;
-    classDef subStyle fill:#1e1b4b,stroke:#818cf8,stroke-width:1.5px,color:#f8fafc;
-    classDef cloudStyle fill:#18181b,stroke:#f59e0b,stroke-width:1.5px,color:#f8fafc;
-
-    class UI,Service,Keystore,Bridge hostStyle;
-    class Ubuntu,Agent,Tools,Workspace subStyle;
-    class Anthropic,Gateways cloudStyle;
-```
-
-### Core Runtime Components
-* **Base Environment**: Ubuntu 20.04 ARM64 verified rootfs
-* **Agent Engine**: Registry-selected, isolated drivers for Claude Code, DeepSeek Harness, and the official Antigravity CLI
-* **Native Tooling**: Node.js LTS, npm, Git, OpenSSL, curl, and GNU coreutils
-* **Process Virtualization**: PRoot user-space architecture emulation with zero kernel modifications
-
-<br />
-
-## System Requirements
-
-| Metric | Minimum Specification | Recommended Specification |
-| :--- | :--- | :--- |
-| **Operating System** | Android 9.0 (API level 28) | Android 13.0+ (API level 33+) |
-| **CPU Architecture** | 64-bit ARM (`arm64-v8a`) | High-performance 8-Core ARM64 (Snapdragon 8 Gen 1+ / Dimensity) |
-| **RAM** | 4 GB | 8 GB or more |
-| **Free Storage** | 2.5 GB (Base Runtime) | 8.0 GB+ (For multi-language toolchains and build caches) |
-| **Network** | Stable connection for setup & API | High-speed Wi-Fi during initial rootfs provisioning |
-
-<br />
+This fork is distributed under the [MIT License](LICENSE). Third-party components retain their own licenses; see `app/src/main/assets/licenses/` and `third_party/`.
 
 ---
 
-## Developer Guides
+# Mobile Harness 24 بالعربي
 
-<details>
-<summary><b>Building from source (Android Studio & NDK)</b></summary>
+دي نسخة معدّلة شخصية من مشروع [Mobile Harness](https://github.com/techjarves/Mobile-Harness) الأصلي، معمولة عشان تطوير تطبيقات أندرويد والشغل مع وكلاء ذكاء اصطناعي من الموبايل نفسه، خصوصًا باستخدام خطة Antigravity المجانية. اتجربت على Redmi Note 14 4G بذاكرة 8 جيجا، ومنها بناء تطبيق Kotlin/Jetpack Compose على الموبايل.
 
-<br />
+**إصدار السورس الحالي:** `1.0.11-ubuntu24.14-deepseek-software-layer` · **versionCode 1215**
 
-### Prerequisites
-* **Android Studio**: Ladybug / Hedgehog or newer
-* **Android SDK**: API Level 36 (`compileSdk 36`)
-* **Java Development Kit**: JDK 17 (Eclipse Temurin or OpenJDK)
-* **Android NDK**: `26.1.10909125`
-* **CMake**: `3.22.1`
+> [!IMPORTANT]
+> لسه مفيش APK منشور في GitHub Releases للنسخة المعدّلة دي. ابنِها من السورس أو استخدم APK/Delta يبعته صاحب النسخة مباشرة. نسخ المشروع الأصلي بتستخدم Package وتوقيع مختلفين وUbuntu 20.04، فهي مش تحديثات لـMobile Harness 24.
 
-### Clone & Build Debug APK
-```bash
-# Clone the repository
-git clone https://github.com/techjarves/Mobile-Harness.git
-cd Mobile-Harness
+## أهم التعديلات
 
-# Build the standard ARM64 debug binary
-./gradlew assembleDebug
+- **Ubuntu 24.04.5 LTS ARM64** بدل 20.04، مع Node.js 24 وGit حديث وأدوات C/C++ مناسبة.
+- **حدود Gradle متوازنة لموبايل 8 جيجا:** 4 workers و1.5 جيجا ذاكرة Gradle وبناء متوازي وBuild Cache، مع Kotlin in-process.
+- **مزامنة GitHub أسهل:** تسجيل الدخول بيطلب صلاحية `workflow`، والمزامنة بتجيب آخر نسخة وتعمل Commit وRebase/Fast-forward آمن وبعدين Push من غير Force Push.
+- **GitHub Actions من جوه التطبيق:** إنشاء أو ربط Repository، إضافة Workflow و`.gitignore`، متابعة آخر Run، تنزيل APK وتثبيته، ونسخ آخر سطور من سجل الفشل.
+- **استيراد Android Stack** من ملف Backup موجود بدل تنزيله من الأول.
+- **CodeBridge** لتحويل ردود الذكاء الاصطناعي المنظمة إلى تعديلات ملفات بعد مراجعتها.
+- **Delta Update** لتنزيل الفرق الصغير بين نسختين بدل APK كامل حوالي 136 ميجا.
+- تحسينات عربي/إنجليزي ورسائل أوضح لأخطاء GitHub وتسجيل الدخول.
 
-# Deploy directly to a connected test device
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+## CodeBridge
 
-### Quality Assurance & Testing
-```bash
-# Run unit tests
-./gradlew testDebugUnitTest
+- لصق رد النموذج أو مشاركته للتطبيق أو التقاط رد CB1 مكتمل من المتصفح المدمج.
+- عمليات إنشاء وتعديل وحذف وإعادة تسمية لملفات نصية بأي امتداد.
+- معاينة Diff إلزامية قبل التطبيق اليدوي.
+- موافقات إضافية للملفات الحساسة والحذف وإعادة التسمية.
+- منع المسارات المحمية والأسرار وKeystores والخروج بره المشروع والروابط الرمزية غير الآمنة.
+- Backup وRollback وUndo وسجل تغييرات ومنع تطبيق نفس المعاملة مرتين.
+- Trusted Auto Apply اختياري ومقفول افتراضيًا، وللإنشاء/التعديل العادي فقط.
+- مفيش تنفيذ أوامر Terminal من ردود الذكاء الاصطناعي، ومفيش Commit أو Push تلقائي.
 
-# Run static analysis linter
-./gradlew lintDebug
-```
+المتصفح المدمج بيحفظ جلسات المواقع ويدعم محولات محافظة لـChatGPT وClaude وGemini وDeepSeek وGrok وPerplexity، مع تشخيص لصحة الصفحة والمحول وجاهزية الأتمتة وتصدير تقارير منقحة. تسجيل الدخول وCAPTCHA وفحوص الحماية ما بيتمش تجاوزها.
 
-### Target Profiles
-* **Direct Sideload APK** (Default): Targets API 28 to preserve proven userspace execution paths under Android 10-14.
-* **Google Play Compliance Build**:
-  ```bash
-  ./gradlew -PplayBuild=true assembleDebug
-  ```
-  Refer to the [Google Play Release Checklist](docs/PLAY_STORE_CHECKLIST.md) for signing and permission policies.
+مواقع المزودين بتتغير بسرعة وممكن تقيّد WebView، فتجربة الدخول والثقة ممكن تختلف حسب الموقع والحساب والمنطقة. صفحة دخول DeepSeek حاليًا تحت تجربة Software Layer في 1215 لأن عناصرها بتحمل في DOM لكنها ظهرت بيضاء على موبايل صاحب النسخة. الاستيراد باللصق أو المشاركة هو البديل الموثوق لو موقع منع المتصفح المدمج.
 
-</details>
+## Delta Update
 
-<details>
-<summary><b>Optional toolchains and development stacks</b></summary>
+التطبيق بينزّل Patch صغير لنسخة APK محددة بالضبط، يتحقق من الهاشات، يعيد بناء النسخة الجديدة بايت ببايت، يتحقق من الحزمة والإصدار والتوقيع، وبعدين يفتح مثبت أندرويد للتأكيد. مفيش تثبيت صامت أو تجاوز لفحص التوقيع.
 
-<br />
+## البناء من السورس
 
-Mobile Harness allows downloading optional developer packs on demand to conserve space:
-
-* **Python Suite**: Python 3.10+, pip, virtualenv, and essential scientific C-extensions.
-* **Android & JVM**: OpenJDK 17 headless runtime and Gradle build tools.
-* **C / C++ Compiler Suite**: GCC/G++, Clang, Make, and CMake for native tool compilation.
-* **PHP Development**: PHP CLI runtime, Composer, and standard database extensions.
-
-> *Note: Kernel-level virtualization technologies such as Docker, KVM, systemd services, and nested hardware emulators are not supported under PRoot.*
-
-</details>
-
-<details>
-<summary><b>Repository directory structure</b></summary>
-
-<br />
+محتاج JDK 17 وAndroid SDK وNDK 28 وملف Ubuntu Core bundle في:
 
 ```text
-Mobile-Harness/
-├── app/src/main/
-│   ├── java/com/jarves/mh/
-│   │   ├── data/       # Preferences, Keystore AES encryption, SQLite persistence
-│   │   ├── model/      # Data entities: Projects, Chats, Files, Tool calls
-│   │   ├── runtime/    # PRoot installer, C++ agent bridge, foreground services
-│   │   └── ui/         # Jetpack Compose screens, Material 3 theme, ViewModels
-│   ├── cpp/            # Native C++ launcher, pseudo-terminal pipe handler
-│   ├── assets/         # Verified rootfs checksums, licenses, base configuration
-│   └── res/            # Android icons, XML drawables, vector assets
-├── fastlane/           # Play Store metadata, graphics, and release automation
-└── docs/               # In-depth architectural notes & Play Store review guides
+dist/runtime-bundles/pocketdev-core-arm64-ubuntu24-2026.12.1.tar.zst
 ```
 
-</details>
+الهاش والبيانات المتوقعة موجودة في `dist/runtime-bundles/manifest.json`، لأن ملفات Runtime الكبيرة مش بتتخزن في Git.
 
-<details>
-<summary><b>Security model and data privacy</b></summary>
+```bash
+./gradlew :app:assembleOnlineDebug
+./gradlew :app:testOnlineDebugUnitTest
+```
 
-<br />
+## الأمان والترخيص
 
-* **Zero Cloud Intermediaries**: Mobile Harness connects your device directly to your chosen AI endpoint. No intermediate relays or telemetry servers collect your prompts or code.
-* **Scoped Storage**: Project imports and exports utilize Android's official Storage Access Framework (SAF) instead of broad shared storage access.
-* **Cryptographic Checksums**: Root filesystem archives and Claude Code CLI packages are verified via SHA-256 checksums prior to extraction.
-* **Encrypted Secrets**: API tokens are encrypted in hardware-backed storage via Android Keystore.
+بيئة Linux شغالة بـPRoot، وده مش جهاز افتراضي ولا حدود أمان صلبة؛ شغّل بس المشاريع والأوامر اللي تثق فيها، وراجع Diff قبل التطبيق أو الرفع، وما تحطش مفاتيح أو كلمات مرور أو Keystores في المشروع أو GitHub.
 
-- ARM64 phones only
-- No hardened isolation for hostile code
-- Terminal input/output currently uses a process bridge rather than a complete PTY emulator; full-screen interactive programs may render incorrectly
-- Background tasks are subject to Android process and battery policies
-- Custom providers may lack Claude-compatible thinking, tool use, token counting, or streaming behavior
-- Large builds can be slow and memory-intensive under PRoot
-- Runtime installation requires a substantial download and free storage
-- Project-specific Android libraries may still be downloaded by Gradle when they are not already in the bundled Maven cache
-
-Read our complete [Privacy Policy](PRIVACY.md).
-
-</details>
-
-Mobile Harness is currently intended for signed direct APK distribution and private testing. Its Android-project workflow requests permission to submit user-built APKs to Android's package installer, which requires a dedicated Google Play policy declaration and approval if distributed through Play.
-
-<br />
-
-## Current Limitations
-
-* **Architecture**: Exclusively supports 64-bit ARM (`arm64-v8a`) hardware.
-* **Process Isolation**: PRoot maps file systems and IDs in user space; it is not a cryptographically hardened container or VM.
-* **Terminal Emulation**: The process bridge handles standard CLI workflows and REPLs; specialized ncurses applications may experience minor layout artifacts.
-* **OS Process Management**: Heavy compilation workloads may be throttled if Android applies aggressive battery optimization. It is recommended to exempt Mobile Harness from battery optimization in device settings.
-
-<br />
-
-## Legal & Trademarks
-
-* Mobile Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Anthropic.
-* **Claude** and **Claude Code** are trademarks of Anthropic, PBC. Claude Code CLI is downloaded directly from Anthropic's official distribution endpoints during setup and remains governed by Anthropic's license terms.
-* Ubuntu, Android, Kotlin, Node.js, Git, and other registered trademarks belong to their respective copyright holders.
-* Third-party open-source licenses are compiled in [`app/src/main/assets/licenses`](app/src/main/assets/licenses).
-
-<br />
-
-## License
-
-This project is licensed under the [MIT License](LICENSE). Third-party runtime binaries and packages remain governed by their respective upstream licenses.
-
-<br />
-
----
-
-<div align="center">
-  <sub>Crafted for developers who want a serious, uncompromised development environment wherever they go.</sub>
-  <br />
-  <sub>Copyright © 2026 Tech Jarves. All rights reserved.</sub>
-</div>
+المشروع الأصلي من techjarves، والنسخة دي موزعة تحت [MIT License](LICENSE)، ومكونات الطرف التالت محتفظة بتراخيصها.

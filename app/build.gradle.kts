@@ -33,9 +33,11 @@ val hasUploadSigning = listOf(
 ).all { !it.isNullOrBlank() }
 val runtimeReleaseBaseUrl =
     "https://github.com/techjarves/Mobile-Harness/releases/download/runtime-2026.09.4"
-// This side-by-side Ubuntu 24.04 trial must not offer the upstream APK as an
-// update: it has a different applicationId and signing key.
-val appUpdateManifestUrl = ""
+// Mobile Harness 24 has its own applicationId/signing key, so updates come
+// from Ahmed's fork releases, never upstream. The manifest is published as a
+// release asset; nothing is published by building this APK.
+val appUpdateManifestUrl =
+    "https://github.com/AHMEDHANI77/mobile-harness-24/releases/latest/download/mobile-harness-update.json"
 val runtimeBundleDir = rootProject.layout.projectDirectory.dir("dist/runtime-bundles")
 val generatedRuntimeAssets = layout.buildDirectory.dir("generated/runtime-assets")
 
@@ -93,8 +95,8 @@ android {
         targetSdk = if (playBuild) 36 else 28
         // Keep literal defaults so F-Droid's static manifest parser can detect
         // the tagged release. Gradle properties may still override Play builds.
-        versionCode = 1203
-        versionName = "1.0.11-ubuntu24.2.1"
+        versionCode = 1215
+        versionName = "1.0.11-ubuntu24.14-deepseek-software-layer"
         providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()?.let { versionCode = it }
         providers.gradleProperty("appVersionName").orNull?.let { versionName = it }
 

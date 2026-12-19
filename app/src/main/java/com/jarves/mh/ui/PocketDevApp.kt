@@ -280,6 +280,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import com.jarves.mh.R
+import com.jarves.mh.codebridge.ui.CodeBridgeScreen
 import com.jarves.mh.network.ReaTarget
 import com.jarves.mh.ui.theme.AppLanguage
 import com.jarves.mh.ui.theme.AppThemeMode
@@ -500,6 +501,11 @@ fun PocketDevApp(viewModel: MainViewModel = viewModel()) {
                 onCancelAndroidBuild = viewModel::cancelAndroidBuild,
                 onCleanAndroid = viewModel::cleanAndroidProject,
                 onInstallAndroidTools = { viewModel.installDevStack(DevStack.ANDROID) },
+                onCodeBridgeWorkspace = viewModel::codeBridgeWorkspace,
+                codeBridgeWorkspaceBusy = viewModel.codeBridgeWorkspaceBusy(),
+                pendingCodeBridgeImport = state.pendingCodeBridgeImport,
+                onConsumeCodeBridgeImport = viewModel::consumeSharedCodeBridgeText,
+                onCodeBridgeBusyChanged = viewModel::setCodeBridgeBusy,
             )
         }
         else -> navigationState.SaveableStateProvider("root") {
@@ -2646,6 +2652,8 @@ private fun RootScreenHost(
                     initialDebugUpdateManifestUrl = viewModel.debugUpdateManifestUrl(),
                     onSetDebugUpdateManifestUrl = viewModel::setDebugUpdateManifestUrl,
                     onClearDebugUpdateManifestUrl = viewModel::clearDebugUpdateManifestUrl,
+                    onCheckAppUpdate = { viewModel.checkForAppUpdate(force = true) },
+                    onInstallAppUpdate = viewModel::installAppUpdate,
                     onRefreshDiagnostics = viewModel::refreshDeveloperDiagnostics,
                     onStopInactiveProcesses = viewModel::stopInactiveDeveloperProcesses,
                     onClearRuntimeCache = viewModel::clearDeveloperRuntimeCache,
@@ -4145,7 +4153,29 @@ private fun ProjectsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(update.notes.ifBlank { stringResource(R.string.ws_update_default_notes) })
-                    if (update.sizeBytes > 0) Text(stringResource(R.string.ws_update_download_size, formatMegabytes(update.sizeBytes)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    when (update.kind) {
+                        com.jarves.mh.update.AppUpdateKind.DELTA -> Text(
+                            stringResource(
+                                R.string.ws_update_delta_size,
+                                formatMegabytes(update.patchSizeBytes),
+                                formatMegabytes(update.targetSizeBytes),
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                        com.jarves.mh.update.AppUpdateKind.FULL -> if (update.sizeBytes > 0) {
+                            Text(
+                                stringResource(R.string.ws_update_full_size, formatMegabytes(update.sizeBytes)),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        com.jarves.mh.update.AppUpdateKind.DELTA_SOURCE_MISMATCH -> Text(
+                            stringResource(R.string.ws_update_delta_mismatch),
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 13.sp,
+                        )
+                    }
                     if (!canInstall) {
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
@@ -4170,7 +4200,8 @@ private fun ProjectsScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = !downloading && !installing,
+                    enabled = !downloading && !installing &&
+                        update.kind != com.jarves.mh.update.AppUpdateKind.DELTA_SOURCE_MISMATCH,
                     onClick = {
                         if (!canInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             permissionLauncher.launch(
@@ -4540,6 +4571,11 @@ private fun WorkspaceScreen(
     onCancelAndroidBuild: () -> Unit,
     onCleanAndroid: () -> Unit,
     onInstallAndroidTools: () -> Unit,
+    onCodeBridgeWorkspace: () -> Pair<Project, File>? = { null },
+    codeBridgeWorkspaceBusy: Boolean = false,
+    pendingCodeBridgeImport: String? = null,
+    onConsumeCodeBridgeImport: () -> Unit = {},
+    onCodeBridgeBusyChanged: (Boolean) -> Unit = {},
 ) {
     // Leaving while a terminal command runs asks whether to stop it or keep it running.
     var confirmLeaveTerminal by rememberSaveable { mutableStateOf(false) }
@@ -4681,6 +4717,10 @@ private fun WorkspaceScreen(
     var selectedTab by rememberSaveable { mutableStateOf(WorkspaceTab.CHAT) }
     var showChats by rememberSaveable { mutableStateOf(false) }
     var showAndroidBuild by rememberSaveable { mutableStateOf(false) }
+    var showCodeBridge by rememberSaveable(state.activeProject?.id) { mutableStateOf(false) }
+    LaunchedEffect(pendingCodeBridgeImport, state.activeProject?.id) {
+        if (pendingCodeBridgeImport != null && state.activeProject != null) showCodeBridge = true
+    }
     val activeChat = state.projectChats.firstOrNull { it.id == state.activeChatId }
     val requestAndroidAction: (AndroidAction) -> Unit = { action ->
         val mayInstall = action in setOf(AndroidAction.INSTALL, AndroidAction.RUN, AndroidAction.BUILD_AND_RUN)
@@ -4696,6 +4736,29 @@ private fun WorkspaceScreen(
         if (state.projectExportSucceededAtMillis != null) {
             exportSelectionMode = false
             exportSelection = ExportSelection()
+        }
+    }
+
+    if (showCodeBridge) {
+        val workspace = onCodeBridgeWorkspace()
+        if (workspace != null) {
+            CodeBridgeScreen(
+                projectId = workspace.first.id,
+                projectName = workspace.first.name,
+                projectRoot = workspace.second,
+                workspaceBusy = codeBridgeWorkspaceBusy,
+                initialText = pendingCodeBridgeImport,
+                onInitialTextConsumed = onConsumeCodeBridgeImport,
+                onBusyChanged = onCodeBridgeBusyChanged,
+                onApplied = onRefreshFiles,
+                onOpenGit = {
+                    showCodeBridge = false
+                    selectedTab = WorkspaceTab.FILES
+                    onRefreshFiles()
+                },
+                onBack = { showCodeBridge = false },
+            )
+            return
         }
     }
 
@@ -4821,6 +4884,9 @@ private fun WorkspaceScreen(
                             if (state.androidBuildRunning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             else Icon(Icons.Default.PlayArrow, stringResource(R.string.ws_build_run_android))
                         }
+                    }
+                    IconButton(onClick = { showCodeBridge = true }) {
+                        Icon(Icons.Default.Code, stringResource(R.string.codebridge_open))
                     }
                     ProjectChatsButton(onClick = { showChats = true })
                     if (state.isRunning) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
