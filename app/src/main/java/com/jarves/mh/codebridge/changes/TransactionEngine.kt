@@ -21,6 +21,8 @@ data class CodeBridgePlannedOperation(
     val newContent: String?,
     val diff: CodeBridgeDiff,
     val binary: Boolean = false,
+    val existedBefore: Boolean = false,
+    val replacesExisting: Boolean = false,
 )
 
 data class CodeBridgePlan(
@@ -35,6 +37,8 @@ data class CodeBridgePlan(
         get() = operations.any { it.trust.requiresSensitiveApproval }
     val requiresDestructiveApproval: Boolean
         get() = operations.any { it.trust.requiresDestructiveApproval }
+    val requiresReplaceApproval: Boolean
+        get() = operations.any { it.replacesExisting }
     val additions: Int get() = operations.sumOf { it.diff.additions }
     val deletions: Int get() = operations.sumOf { it.diff.deletions }
 }
@@ -90,17 +94,12 @@ class CodeBridgeTransactionEngine(
         transaction: CodeBridgeTransaction,
         sensitiveApproved: Boolean,
         destructiveApproved: Boolean,
+        replaceApproved: Boolean = false,
         allowReapply: Boolean = false,
     ): CodeBridgeApplyResult {
         val plan = plan(transaction)
         if (!plan.canApply) {
             throw CodeBridgeTransactionException(plan.errors.joinToString("\n"))
-        }
-        if (plan.requiresSensitiveApproval && !sensitiveApproved) {
-            throw CodeBridgeTransactionException("Sensitive changes require explicit approval.")
-        }
-        if (plan.requiresDestructiveApproval && !destructiveApproved) {
-            throw CodeBridgeTransactionException("Delete/rename changes require separate explicit approval.")
         }
         if (plan.duplicateState != null && !allowReapply) {
             throw CodeBridgeTransactionException(
@@ -109,6 +108,15 @@ class CodeBridgeTransactionEngine(
             )
         }
 
+        if (plan.requiresSensitiveApproval && !sensitiveApproved) {
+            throw CodeBridgeTransactionException("Sensitive changes require explicit approval.")
+        }
+        if (plan.requiresDestructiveApproval && !destructiveApproved) {
+            throw CodeBridgeTransactionException("Delete/rename changes require separate explicit approval.")
+        }
+        if (plan.requiresReplaceApproval && !replaceApproved) {
+            throw CodeBridgeTransactionException("Replacing an existing non-empty file requires explicit approval.")
+        }
         val journalDir = journalDir(plan.fingerprint)
         val backupDir = File(journalDir, "backups")
         val createdDirectories = mutableListOf<String>()
@@ -232,7 +240,8 @@ class CodeBridgeTransactionEngine(
                     operationCount = journal.operations.size,
                     summary = journal.operations.joinToString(", ") { op ->
                         when (op.type) {
-                            CodeBridgeOperationType.CREATE -> "create ${op.path}"
+                            CodeBridgeOperationType.CREATE ->
+                                if (op.existedBefore) "replace ${op.path}" else "create ${op.path}"
                             CodeBridgeOperationType.UPDATE -> "update ${op.path}"
                             CodeBridgeOperationType.DELETE -> "delete ${op.path}"
                             CodeBridgeOperationType.RENAME -> "rename ${op.path} → ${op.targetPath}"
@@ -272,16 +281,31 @@ class CodeBridgeTransactionEngine(
     ): CodeBridgePlannedOperation {
         var oldContent: String? = null
         var binary = false
+        var existedBefore = false
+        var replacesExisting = false
         try {
             val source = resolve(operation.path)
             validateExistingSegments(operation.path)
             operation.targetPath?.let { validateExistingSegments(it) }
             when (operation.type) {
                 CodeBridgeOperationType.CREATE -> {
-                    if (source.exists() || Files.isSymbolicLink(source.toPath())) {
-                        errors += "${operation.path}: create target already exists."
-                    }
                     validateParentChain(operation.path)
+                    if (Files.isSymbolicLink(source.toPath())) {
+                        errors += "${operation.path}: symbolic links are not allowed in CodeBridge paths."
+                    } else if (source.exists() && !source.isFile) {
+                        errors += "${operation.path}: create target exists and is not a regular file."
+                    } else if (source.isFile) {
+                        existedBefore = true
+                        val bytes = readBounded(source)
+                        val decoded = decodeUtf8(bytes)
+                        if (decoded == null) {
+                            binary = true
+                            errors += "${operation.path}: existing file is binary or not valid UTF-8; text replacement is blocked."
+                        } else {
+                            oldContent = decoded
+                            replacesExisting = decoded.isNotEmpty()
+                        }
+                    }
                 }
                 CodeBridgeOperationType.UPDATE,
                 CodeBridgeOperationType.DELETE,
@@ -344,7 +368,7 @@ class CodeBridgeTransactionEngine(
         } else {
             CodeBridgeDiffBuilder.build(oldContent, newContent)
         }
-        return CodeBridgePlannedOperation(operation, trust, oldContent, newContent, diff, binary)
+        return CodeBridgePlannedOperation(operation, trust, oldContent, newContent, diff, binary, existedBefore, replacesExisting)
     }
 
     private fun verifyUndoState(journal: Journal) {
@@ -393,7 +417,13 @@ class CodeBridgeTransactionEngine(
             val source = resolve(record.path)
             when (record.type) {
                 CodeBridgeOperationType.CREATE -> {
-                    if (source.exists() && !source.delete()) {
+                    if (record.existedBefore) {
+                        val backup = File(backupDir, checkNotNull(record.backupName))
+                        check(backup.isFile) { "Missing backup for ${record.path}." }
+                        ensureParentDirectories(source, mutableListOf())
+                        writeAtomically(source, backup.readBytes())
+                        if (record.executableBefore) source.setExecutable(true, false)
+                    } else if (source.exists() && !source.delete()) {
                         error("Could not remove created file ${record.path}.")
                     }
                 }

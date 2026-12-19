@@ -107,4 +107,14 @@
     <string name="codebridge_deepseek_browser_title">متصفح DeepSeek</string>
     <string name="codebridge_deepseek_browser_open">افتح متصفح DeepSeek</string>
     <string name="codebridge_deepseek_browser_help">DeepSeek بيفتح في شاشة أندرويد عادية من غير Compose، وهي البيئة اللي رسمت صفحة الدخول صح. سجّل دخول وافتح محادثة، وبعدين استخدم السياق / إرسال؛ ردود CB1 السليمة هترجع هنا لمعاينة الفرق.</string>
+    <string name="codebridge_replace_existing">استبدال ملف موجود</string>
+    <string name="codebridge_approve_replace">راجعت استبدال الملفات الموجودة اللي فيها محتوى، وسيتم الاحتفاظ بنسخة احتياطية.</string>
+    <string name="codebridge_web_preview_title">معاينة الويب</string>
+    <string name="codebridge_web_preview_start">تشغيل المعاينة</string>
+    <string name="codebridge_web_preview_stop">إيقاف المعاينة</string>
+    <string name="codebridge_web_preview_open">فتح المعاينة</string>
+    <string name="codebridge_web_preview_running">المعاينة شغالة على %1$s</string>
+    <string name="codebridge_web_preview_stopped">المعاينة متوقفة.</string>
+    <string name="codebridge_web_preview_failed">مقدرتش أشغل المعاينة: %1$s</string>
+    <string name="codebridge_capture_now">التقاط الرد الآن</string>
 </resources>

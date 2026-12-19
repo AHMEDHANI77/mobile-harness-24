@@ -763,32 +763,71 @@ class DeepSeekBrowserActivity : Activity() {
             autoAttemptKey = attemptKey
             insertContext(send = true, automatic = true)
         }
-        if (trusted && nonce != null && diagnosticSnapshot?.captureAllowed == true) {
-            val captureJson = evaluate(CodeBridgeBrowserScripts.capture(adapter))
-            if (captureJson != null) {
-                val engine = captureEngine ?: CodeBridgeCaptureEngine(nonce)
-                    .also { captureEngine = it }
-                val result = engine.observe(
-                    CaptureObservation(
-                        text = captureJson.optString("text"),
-                        generating = captureJson.optBoolean("generating"),
-                        observedAtMillis = System.currentTimeMillis(),
+        // Capture is read-only and the parser is authoritative, so do not
+        // gate it on full automation readiness: a finished CB1 reply was
+        // missed when diagnostics were merely DEGRADED. Trusted origin +
+        // conversation page + active nonce are enough.
+        if (trusted) {
+            if (nonce == null) refreshContext()
+            if (nonce != null) observeCapture(manual = false)
+        }
+    }
+
+    private suspend fun observeCapture(manual: Boolean): Boolean {
+        if (!trusted) {
+            if (manual) setStatus("Capture is available only on the trusted DeepSeek conversation page.")
+            return false
+        }
+        if (nonce == null) refreshContext()
+        val activeNonce = nonce ?: run {
+            if (manual) setStatus("No active CodeBridge nonce yet. Insert context first.")
+            return false
+        }
+        val captureJson = evaluate(CodeBridgeBrowserScripts.capture(adapter)) ?: run {
+            if (manual) setStatus("Could not read the DeepSeek response yet.")
+            return false
+        }
+        val engine = captureEngine ?: CodeBridgeCaptureEngine(activeNonce)
+            .also { captureEngine = it }
+        val result = engine.observe(
+            CaptureObservation(
+                text = captureJson.optString("text"),
+                generating = captureJson.optBoolean("generating"),
+                observedAtMillis = System.currentTimeMillis(),
+            ),
+        )
+        captureState = result.state
+        when {
+            result.state == CaptureState.VALIDATED && result.protocolText != null -> {
+                setResult(
+                    RESULT_OK,
+                    Intent().putExtra(
+                        DeepSeekBrowserActivityPolicy.EXTRA_CAPTURED_TEXT,
+                        result.protocolText,
                     ),
                 )
-                captureState = result.state
-                if (result.state == CaptureState.VALIDATED && result.protocolText != null) {
-                    setResult(
-                        RESULT_OK,
-                        Intent().putExtra(
-                            DeepSeekBrowserActivityPolicy.EXTRA_CAPTURED_TEXT,
-                            result.protocolText,
-                        ),
-                    )
-                    finish()
-                } else if (result.state == CaptureState.REJECTED) {
-                    setStatus(result.message)
-                }
+                finish()
+                return true
             }
+            result.state == CaptureState.REJECTED -> setStatus(result.message)
+            manual -> setStatus(
+                when (result.state) {
+                    CaptureState.GENERATING -> "DeepSeek is still generating; capture will retry automatically."
+                    CaptureState.STABILIZING -> "Response found; waiting for it to stabilize before capture."
+                    else -> "No complete CB1 response found yet. If DeepSeek finished, check that the reply contains CB1 with the active nonce."
+                },
+            )
+        }
+        return false
+    }
+
+    private suspend fun captureNow() {
+        // Manual capture observes twice across the stabilization window so a
+        // finished reply returns to diff preview without waiting for polling.
+        if (observeCapture(manual = true)) return
+        if (captureState == CaptureState.STABILIZING) {
+            delay(2_700L)
+            observeCapture(manual = true)
         }
     }
 
@@ -797,6 +836,7 @@ class DeepSeekBrowserActivity : Activity() {
             getString(R.string.codebridge_browser_refresh_context),
             getString(R.string.codebridge_browser_insert_context),
             getString(R.string.codebridge_browser_send_context),
+            getString(R.string.codebridge_capture_now),
             getString(R.string.codebridge_diagnostic_open),
             getString(R.string.codebridge_deepseek_plain_test_open),
             getString(R.string.codebridge_browser_clear_site),
@@ -820,13 +860,14 @@ class DeepSeekBrowserActivity : Activity() {
                     }
                     1 -> scope.launch { insertContext(send = false) }
                     2 -> scope.launch { insertContext(send = true) }
-                    3 -> scope.launch { showDiagnostics() }
-                    4 -> startActivity(
+                    3 -> scope.launch { captureNow() }
+                    4 -> scope.launch { showDiagnostics() }
+                    5 -> startActivity(
                         Intent(this, DeepSeekPlainWebViewTestActivity::class.java),
                     )
-                    5 -> scope.launch { clearSiteData() }
-                    6 -> openExternal()
-                    7 -> copyText(currentUrl, "URL copied.")
+                    6 -> scope.launch { clearSiteData() }
+                    7 -> openExternal()
+                    8 -> copyText(currentUrl, "URL copied.")
                 }
             }
             .show()

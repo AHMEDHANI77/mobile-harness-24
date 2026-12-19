@@ -109,22 +109,25 @@ class CodeBridgeCaptureEngine(
                     """(?m)^<<<CB1:BEGIN\s+nonce="${Regex.escape(expectedNonce)}"(?:\s+tx="[^"]+")?>>>$""",
                 )
             }
-            val begins = beginRegex.findAll(text).toList()
-            if (begins.size != 1) return null
-            val begin = begins.single()
-            val nonce = expectedNonce ?: Regex("""nonce="([^"]+)"""")
-                .find(begin.value)?.groupValues?.getOrNull(1) ?: return null
-            val endRegex = Regex(
-                """(?m)^<<<CB1:END\s+nonce="${Regex.escape(nonce)}"\s+ops="\d+">>>$""",
-            )
-            val end = endRegex.find(text, begin.range.last + 1) ?: return null
-            val candidate = text.substring(begin.range.first, end.range.last + 1)
-            // The parser remains authoritative; extraction only avoids sending
-            // whole conversations and quoted examples to preview/apply.
-            return candidate.takeIf {
-                CodeBridgeParser.parse(it, expectedNonce = nonce) is CodeBridgeParseResult.Success ||
-                    it.contains("<<<CB1:FILE ")
+            // A conversation may contain earlier CB1 blocks (or quoted
+            // examples). The newest complete block is the response to capture;
+            // requiring exactly one BEGIN made auto-capture silently miss
+            // later replies in the same conversation.
+            for (begin in beginRegex.findAll(text).toList().asReversed()) {
+                val nonce = expectedNonce ?: Regex("""nonce="([^"]+)"""")
+                    .find(begin.value)?.groupValues?.getOrNull(1) ?: continue
+                val endRegex = Regex(
+                    """(?m)^<<<CB1:END\s+nonce="${Regex.escape(nonce)}"\s+ops="\d+">>>$""",
+                )
+                val end = endRegex.find(text, begin.range.last + 1) ?: continue
+                val candidate = text.substring(begin.range.first, end.range.last + 1)
+                if (CodeBridgeParser.parse(candidate, expectedNonce = nonce) is CodeBridgeParseResult.Success ||
+                    candidate.contains("<<<CB1:FILE ")
+                ) {
+                    return candidate
+                }
             }
+            return null
         }
 
         fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")

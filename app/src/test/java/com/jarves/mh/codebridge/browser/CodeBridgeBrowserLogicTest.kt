@@ -299,6 +299,22 @@ class CodeBridgeBrowserLogicTest {
     }
 
     @Test
+    fun captureExtractsLatestBlockWhenConversationHasEarlierBlocks() {
+        fun block(path: String) = """
+            <<<CB1:BEGIN nonce="abc123" tx="abc123-$path">>>
+            <<<CB1:FILE op="create" path="$path">>>
+            Hello
+            <<<CB1:END_FILE nonce="abc123">>>
+            <<<CB1:END nonce="abc123" ops="1">>>
+        """.trimIndent()
+        val conversation = block("old.txt") + "\n\n" + block("new.txt")
+        val extracted = CodeBridgeCaptureEngine.extractProtocol(conversation, "abc123")
+        assertNotNull(extracted)
+        assertTrue(extracted!!.contains("new.txt"))
+        assertFalse(extracted.contains("old.txt"))
+    }
+
+    @Test
     fun deepSeekCompatibilityUserAgentKeepsDefaultWebViewMarkers() {
         val defaultUa =
             "Mozilla/5.0 (Linux; Android 14; 24117RN76G Build/UP1A; wv) " +

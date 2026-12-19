@@ -90,6 +90,60 @@ class CodeBridgeTransactionTest {
     }
 
     @Test
+    fun createOnExistingEmptyFileWritesWithoutReplaceApproval() {
+        withTempProject { root, store ->
+            File(root, "index.html").writeText("")
+            val engine = CodeBridgeTransactionEngine(root, store, "project-1")
+            val tx = transaction(
+                op(CodeBridgeOperationType.CREATE, "index.html", content = "<h1>Hi</h1>\n"),
+            )
+            val plan = engine.plan(tx)
+            assertTrue(plan.errors.toString(), plan.canApply)
+            assertTrue(plan.operations.single().existedBefore)
+            assertFalse(plan.operations.single().replacesExisting)
+            assertFalse(plan.requiresReplaceApproval)
+            engine.apply(tx, sensitiveApproved = false, destructiveApproved = false)
+            assertEquals("<h1>Hi</h1>\n", File(root, "index.html").readText())
+            engine.undoLatest()
+            assertTrue(File(root, "index.html").exists())
+            assertEquals("", File(root, "index.html").readText())
+        }
+    }
+
+    @Test
+    fun createOnExistingNonEmptyFileRequiresReplaceApprovalAndUndoRestores() {
+        withTempProject { root, store ->
+            File(root, "script.js").writeText("old();\n")
+            val engine = CodeBridgeTransactionEngine(root, store, "project-1")
+            val tx = transaction(
+                op(CodeBridgeOperationType.CREATE, "script.js", content = "new();\n"),
+            )
+            val plan = engine.plan(tx)
+            assertTrue(plan.errors.toString(), plan.canApply)
+            assertTrue(plan.operations.single().replacesExisting)
+            assertTrue(plan.requiresReplaceApproval)
+            assertEquals("old();\n", plan.operations.single().oldContent)
+            try {
+                engine.apply(tx, sensitiveApproved = false, destructiveApproved = false)
+                fail("replace without approval should fail")
+            } catch (expected: CodeBridgeTransactionException) {
+                assertTrue(expected.message.orEmpty().contains("explicit approval"))
+            }
+            assertEquals("old();\n", File(root, "script.js").readText())
+            engine.apply(
+                tx,
+                sensitiveApproved = false,
+                destructiveApproved = false,
+                replaceApproved = true,
+            )
+            assertEquals("new();\n", File(root, "script.js").readText())
+            assertTrue(engine.history().first().summary.contains("replace script.js"))
+            engine.undoLatest()
+            assertEquals("old();\n", File(root, "script.js").readText())
+        }
+    }
+
+    @Test
     fun duplicateAndStaleBaseAreBlocked() {
         withTempProject { root, store ->
             File(root, "a.txt").writeText("one\n")

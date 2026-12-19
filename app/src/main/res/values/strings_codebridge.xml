@@ -107,4 +107,14 @@
     <string name="codebridge_deepseek_browser_title">DeepSeek browser</string>
     <string name="codebridge_deepseek_browser_open">Open DeepSeek browser</string>
     <string name="codebridge_deepseek_browser_help">DeepSeek opens in a plain Android screen (no Compose), the environment that rendered sign-in correctly. Sign in, open a conversation, then use Context / Send; validated CB1 replies return here for diff preview.</string>
+    <string name="codebridge_replace_existing">Replace existing file</string>
+    <string name="codebridge_approve_replace">I reviewed replacing the existing non-empty file(s) above. A backup will be kept.</string>
+    <string name="codebridge_web_preview_title">Web preview</string>
+    <string name="codebridge_web_preview_start">Start preview</string>
+    <string name="codebridge_web_preview_stop">Stop preview</string>
+    <string name="codebridge_web_preview_open">Open preview</string>
+    <string name="codebridge_web_preview_running">Preview running at %1$s</string>
+    <string name="codebridge_web_preview_stopped">Preview is stopped.</string>
+    <string name="codebridge_web_preview_failed">Could not start preview: %1$s</string>
+    <string name="codebridge_capture_now">Capture response now</string>
 </resources>

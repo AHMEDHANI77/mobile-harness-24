@@ -1,5 +1,7 @@
 package com.jarves.mh.codebridge.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +65,9 @@ import com.jarves.mh.codebridge.protocol.CodeBridgeOperationType
 import com.jarves.mh.codebridge.protocol.CodeBridgeParseResult
 import com.jarves.mh.codebridge.browser.CodeBridgeBrowserScreen
 import com.jarves.mh.codebridge.context.ProjectContextIndex
+import com.jarves.mh.codebridge.preview.WebPreviewDetector
+import com.jarves.mh.codebridge.preview.WebPreviewInfo
+import com.jarves.mh.codebridge.preview.WebPreviewManager
 import com.jarves.mh.codebridge.protocol.CodeBridgeParser
 import com.jarves.mh.codebridge.protocol.CodeBridgeProtocol
 import com.jarves.mh.codebridge.settings.CodeBridgeSettings
@@ -109,6 +115,9 @@ fun CodeBridgeScreen(
     var working by remember(projectId) { mutableStateOf(false) }
     var sensitiveApproved by remember(projectId) { mutableStateOf(false) }
     var destructiveApproved by remember(projectId) { mutableStateOf(false) }
+    var replaceApproved by remember(projectId) { mutableStateOf(false) }
+    var previewInfo by remember(projectId) { mutableStateOf<WebPreviewInfo?>(WebPreviewManager.current(projectId)) }
+    var previewRefresh by remember(projectId) { mutableStateOf(0) }
     var reapplyApproved by remember(projectId) { mutableStateOf(false) }
 
     fun refreshHistory() {
@@ -121,6 +130,7 @@ fun CodeBridgeScreen(
         currentPlan: CodeBridgePlan,
         sensitive: Boolean,
         destructive: Boolean,
+        replace: Boolean = false,
         reapply: Boolean,
         automatic: Boolean = false,
     ) {
@@ -134,6 +144,7 @@ fun CodeBridgeScreen(
                         transaction = currentPlan.transaction,
                         sensitiveApproved = sensitive,
                         destructiveApproved = destructive,
+                        replaceApproved = replace,
                         allowReapply = reapply,
                     )
                 }
@@ -146,6 +157,7 @@ fun CodeBridgeScreen(
                 )
                 plan = null
                 input = ""
+                previewRefresh++
                 refreshHistory()
                 onApplied()
             }.onFailure {
@@ -160,6 +172,7 @@ fun CodeBridgeScreen(
         status = null
         sensitiveApproved = false
         destructiveApproved = false
+        replaceApproved = false
         reapplyApproved = false
         val limits = CodeBridgeProtocol.Limits(
             maxInputBytes = settings.maxTransactionKiB * 1024 + 512 * 1024,
@@ -186,6 +199,7 @@ fun CodeBridgeScreen(
                             planned.canApply && planned.duplicateState == null &&
                             !planned.requiresSensitiveApproval &&
                             !planned.requiresDestructiveApproval &&
+                            !planned.requiresReplaceApproval &&
                             planned.operations.all {
                                 it.trust.level == CodeBridgeTrustLevel.STANDARD &&
                                     it.operation.type in setOf(
@@ -198,6 +212,7 @@ fun CodeBridgeScreen(
                                 currentPlan = planned,
                                 sensitive = false,
                                 destructive = false,
+                                replace = false,
                                 reapply = false,
                                 automatic = true,
                             )
@@ -209,6 +224,9 @@ fun CodeBridgeScreen(
     }
 
     LaunchedEffect(projectId) { refreshHistory() }
+    DisposableEffect(projectId) {
+        onDispose { WebPreviewManager.stop(projectId) }
+    }
     LaunchedEffect(initialText) {
         val shared = initialText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         input = shared
@@ -304,6 +322,67 @@ fun CodeBridgeScreen(
                 if (workspaceBusy) {
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.codebridge_busy), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            item {
+                val previewRoot = remember(projectId, projectRoot, previewRefresh) {
+                    WebPreviewDetector.detect(projectRoot)
+                }
+                if (previewRoot != null) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.codebridge_web_preview_title),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                previewInfo?.let {
+                                    stringResource(R.string.codebridge_web_preview_running, it.url)
+                                } ?: stringResource(R.string.codebridge_web_preview_stopped),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (previewInfo == null) {
+                                    Button(onClick = {
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { WebPreviewManager.start(projectId, previewRoot) }
+                                            }
+                                            result.onSuccess { info ->
+                                                previewInfo = info
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(info.url)),
+                                                    )
+                                                }
+                                            }.onFailure {
+                                                errors = listOf(
+                                                    context.getString(
+                                                        R.string.codebridge_web_preview_failed,
+                                                        it.message ?: "unknown error",
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }) { Text(stringResource(R.string.codebridge_web_preview_start)) }
+                                } else {
+                                    Button(onClick = {
+                                        previewInfo?.let { info ->
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(info.url)),
+                                                )
+                                            }
+                                        }
+                                    }) { Text(stringResource(R.string.codebridge_web_preview_open)) }
+                                    OutlinedButton(onClick = {
+                                        WebPreviewManager.stop(projectId)
+                                        previewInfo = null
+                                    }) { Text(stringResource(R.string.codebridge_web_preview_stop)) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             item {
@@ -435,6 +514,13 @@ fun CodeBridgeScreen(
                                 onCheckedChange = { destructiveApproved = it },
                             )
                         }
+                        if (currentPlan.requiresReplaceApproval) {
+                            ApprovalRow(
+                                checked = replaceApproved,
+                                text = stringResource(R.string.codebridge_approve_replace),
+                                onCheckedChange = { replaceApproved = it },
+                            )
+                        }
                         if (currentPlan.duplicateState != null) {
                             ApprovalRow(
                                 checked = reapplyApproved,
@@ -445,6 +531,7 @@ fun CodeBridgeScreen(
                         val approvalsReady =
                             (!currentPlan.requiresSensitiveApproval || sensitiveApproved) &&
                                 (!currentPlan.requiresDestructiveApproval || destructiveApproved) &&
+                                (!currentPlan.requiresReplaceApproval || replaceApproved) &&
                                 (currentPlan.duplicateState == null || reapplyApproved)
                         Button(
                             enabled = currentPlan.canApply && approvalsReady && !working && !workspaceBusy,
@@ -679,11 +766,12 @@ private fun PlannedOperationCard(planned: CodeBridgePlannedOperation) {
     var expanded by remember(planned.operation.path, planned.operation.type) { mutableStateOf(false) }
     val operation = planned.operation
     val typeLabel = stringResource(
-        when (operation.type) {
-            CodeBridgeOperationType.CREATE -> R.string.codebridge_create
-            CodeBridgeOperationType.UPDATE -> R.string.codebridge_update
-            CodeBridgeOperationType.DELETE -> R.string.codebridge_delete
-            CodeBridgeOperationType.RENAME -> R.string.codebridge_rename
+        when {
+            planned.replacesExisting -> R.string.codebridge_replace_existing
+            operation.type == CodeBridgeOperationType.CREATE -> R.string.codebridge_create
+            operation.type == CodeBridgeOperationType.UPDATE -> R.string.codebridge_update
+            operation.type == CodeBridgeOperationType.DELETE -> R.string.codebridge_delete
+            else -> R.string.codebridge_rename
         },
     )
     val trustLabel = stringResource(

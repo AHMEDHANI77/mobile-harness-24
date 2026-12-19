@@ -13,7 +13,7 @@ A personal fork of [Mobile Harness](https://github.com/techjarves/Mobile-Harness
 [![Ubuntu 24.04](https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#what-changed-in-this-fork)
 [![MIT License](https://img.shields.io/badge/License-MIT-8B7CF6?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-**Current source version:** `1.0.11-ubuntu24.18-deepseek-plain-activity` · **versionCode 1219**
+**Current source version:** `1.0.11-ubuntu24.19-web-preview` · **versionCode 1220**
 
 </div>
 
@@ -49,7 +49,9 @@ CodeBridge is a native feature inside each project. It lets you use AI models th
 - Protected paths, secrets, keystores, traversal, absolute paths, and unsafe symlinks are blocked.
 - Stale-file detection with `base=` tokens.
 - Backup, transaction journal, rollback on failure, history, undo, and duplicate-transaction prevention.
-- Optional Trusted Auto Apply for ordinary create/update operations only; it is off by default and never auto-applies sensitive, delete, rename, duplicate, or blocked changes.
+- A `create` operation can write to an existing empty placeholder file. Creating over a non-empty file is shown explicitly as **Replace existing file**, requires separate approval, and keeps backup/undo.
+- Optional Trusted Auto Apply for ordinary create/update operations only; it is off by default and never auto-applies sensitive, delete, rename, replace, duplicate, or blocked changes.
+- Web projects (`index.html` or `package.json`) get a one-tap localhost preview server in CodeBridge: start, open, stop, status, and automatic free-port selection—no terminal commands to memorize.
 - No arbitrary terminal commands are executed from AI responses, and CodeBridge does not auto-commit or auto-push.
 
 See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](docs/codebridge-protocol.md).
@@ -60,12 +62,12 @@ See [docs/codebridge.md](docs/codebridge.md) and [docs/codebridge-protocol.md](d
 - DeepSeek browser runs in a plain Android Activity (no Compose WebView host), using near-default WebView settings that rendered sign-in correctly in the 1217 test.
 - Project-context generation with secret/build/cache exclusions and a delivery ledger to avoid resending identical context.
 - Manual context insertion, manual insert-and-send after rechecking the send button, and auto-send only at high confidence with a visible enabled send button and reliable conversation ID.
-- Response capture only after completion, nonce validation, and stabilization.
+- Response capture only after completion, nonce validation, and stabilization. Capture picks the newest complete CB1 block in a conversation and is not blocked merely because automation diagnostics are degraded; **Details → Capture response now** is available as a manual retry.
 - Browser Compatibility Diagnostics separates page health, adapter health, and automation readiness; it can export redacted JSON and capture the visible WebView with PixelCopy.
 - No JavaScript interface exposes files, Git, shell, or terminal access to websites.
 - Login, MFA, CAPTCHA, and provider anti-bot checks are never bypassed.
 
-Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly while the Compose-hosted browser stayed blank, so versionCode 1219 moves the DeepSeek CodeBridge browser itself into a plain Android Activity with near-default WebView settings and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
+Provider websites change frequently and may restrict embedded WebViews. Login rendering and automation confidence can therefore vary by provider, account, region, and site update. The 1217 plain-Activity test rendered DeepSeek sign-in correctly while the Compose-hosted browser stayed blank, so versionCode 1220 moves the DeepSeek CodeBridge browser itself into a plain Android Activity with near-default WebView settings and suppresses automatic scripts on home/sign-in/auth pages. Paste/Share import remains the reliable fallback when a provider blocks or breaks the embedded browser.
 
 ## Delta Update
 
@@ -139,7 +141,7 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 
 دي نسخة معدّلة شخصية من مشروع [Mobile Harness](https://github.com/techjarves/Mobile-Harness) الأصلي، معمولة عشان تطوير تطبيقات أندرويد والشغل مع وكلاء ذكاء اصطناعي من الموبايل نفسه، خصوصًا باستخدام خطة Antigravity المجانية. اتجربت على Redmi Note 14 4G بذاكرة 8 جيجا، ومنها بناء تطبيق Kotlin/Jetpack Compose على الموبايل.
 
-**إصدار السورس الحالي:** `1.0.11-ubuntu24.18-deepseek-plain-activity` · **versionCode 1219**
+**إصدار السورس الحالي:** `1.0.11-ubuntu24.19-web-preview` · **versionCode 1220**
 
 > [!IMPORTANT]
 > لسه مفيش APK منشور في GitHub Releases للنسخة المعدّلة دي. ابنِها من السورس أو استخدم APK/Delta يبعته صاحب النسخة مباشرة. نسخ المشروع الأصلي بتستخدم Package وتوقيع مختلفين وUbuntu 20.04، فهي مش تحديثات لـMobile Harness 24.
@@ -163,7 +165,10 @@ This fork is distributed under the [MIT License](LICENSE). Third-party component
 - موافقات إضافية للملفات الحساسة والحذف وإعادة التسمية.
 - منع المسارات المحمية والأسرار وKeystores والخروج بره المشروع والروابط الرمزية غير الآمنة.
 - Backup وRollback وUndo وسجل تغييرات ومنع تطبيق نفس المعاملة مرتين.
-- Trusted Auto Apply اختياري ومقفول افتراضيًا، وللإنشاء/التعديل العادي فقط.
+- عملية الإنشاء تقدر تكتب على ملف موجود وفاضي. ولو الملف فيه محتوى، بتظهر صراحة كـ**استبدال ملف موجود** وبتحتاج موافقة منفصلة مع Backup وUndo.
+- Trusted Auto Apply اختياري ومقفول افتراضيًا، وللإنشاء/التعديل العادي فقط، ومش بيطبق الاستبدال تلقائيًا.
+- مشاريع الويب (`index.html` أو `package.json`) ليها زرار **تشغيل المعاينة** في CodeBridge: سيرفر localhost يفتح ويتقفل من التطبيق مع اختيار بورت فاضي تلقائيًا، من غير أوامر Terminal.
+- التقاط رد DeepSeek بيختار أحدث بلوك CB1 مكتمل في المحادثة، وفيه **التفاصيل → التقاط الرد الآن** كإعادة محاولة يدوية.
 - مفيش تنفيذ أوامر Terminal من ردود الذكاء الاصطناعي، ومفيش Commit أو Push تلقائي.
 
 المتصفح المدمج بقى لـDeepSeek فقط وبيحفظ جلسته، مع تشخيص لصحة الصفحة والمحول وجاهزية الأتمتة وتصدير تقارير منقحة. باقي مواقع الذكاء الاصطناعي مش مدعومة في المتصفح المدمج، لكن الاستيراد باللصق أو المشاركة لسه شغال لها. تسجيل الدخول وCAPTCHA وفحوص الحماية ما بيتمش تجاوزها.
